@@ -1,4 +1,3 @@
-from datetime import UTC, datetime
 from typing import ClassVar
 
 from rest_framework import serializers
@@ -51,11 +50,6 @@ def _serialize_gateways(instance):
 
 class TenantSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
-        instance.created_at = (
-            datetime.fromtimestamp(instance.created_at / 1000, tz=UTC)
-            if isinstance(instance.created_at, int)
-            else instance.created_at
-        )
         data = super().to_representation(instance)
 
         data["online_rooms"] = instance.online_rooms if hasattr(instance, "online_rooms") else 0
@@ -86,7 +80,7 @@ class TenantSerializer(serializers.ModelSerializer):
             "phone",
             "region",
             "state",
-            "zip",
+            "postal_code",
         )
 
 
@@ -150,7 +144,7 @@ class UpdateTenantSerializer(serializers.ModelSerializer):
             "country",
             "region",
             "state",
-            "zip",
+            "postal_code",
             "additional_info",
             "tenant_profile",
             "gateways",

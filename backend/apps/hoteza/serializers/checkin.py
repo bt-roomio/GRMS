@@ -7,6 +7,7 @@ from rest_framework import serializers
 from access_manager.tasks.send_rpc import send_rpc_request
 from access_manager.utilits.card_activate import activate_guest_card
 from access_manager.utilits.need_sync import need_sync
+from core.utils.date import unix_to_datetime
 from main.models import Guest, Room, Tenant
 from main.serializers.guest import GuestSerializer
 from main.utils.access_context import get_guest_access_context
@@ -34,16 +35,14 @@ class CheckInSerializer(serializers.Serializer):
 
     def validate_arrivalDateTS(self, value):
         try:
-            value = int(value)
-            return value / 1000 if value > 1e12 else value
-        except Exception:
+            return unix_to_datetime(int(value))
+        except (TypeError, ValueError, OverflowError):
             raise JsonValidationError({"result": 9, "message": "Invalid arrivalDateTS format!"})
 
     def validate_departureDateTS(self, value):
         try:
-            value = int(value)
-            return value / 1000 if value > 1e12 else value
-        except Exception:
+            return unix_to_datetime(int(value))
+        except (TypeError, ValueError, OverflowError):
             raise JsonValidationError({"result": 9, "message": "Invalid departureDateTS format!"})
 
     @staticmethod
@@ -106,9 +105,9 @@ class CheckInSerializer(serializers.Serializer):
                 has_changes = True
             if guest.room_id != room.id:
                 has_changes = True
-            if str(guest.check_in) != str(attrs.get("check_in")):
+            if guest.check_in != attrs.get("check_in"):
                 has_changes = True
-            if str(guest.check_out) != str(attrs.get("check_out")):
+            if guest.check_out != attrs.get("check_out"):
                 has_changes = True
             if guest.language != attrs.get("language"):
                 has_changes = True
@@ -149,7 +148,10 @@ class CheckInSerializer(serializers.Serializer):
                 existing_additional_info = existing_guest.additional_info or {}
                 del validated_data["tenant"]
                 room = validated_data.pop("room")
-                existing_additional_info.update(validated_data)
+                # check_in/check_out are datetimes and model fields, not JSON extras.
+                existing_additional_info.update(
+                    {key: value for key, value in validated_data.items() if key not in ("check_in", "check_out")}
+                )
 
                 instance = guest_serializer.update(
                     existing_guest,

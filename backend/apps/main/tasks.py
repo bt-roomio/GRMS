@@ -1,10 +1,11 @@
 import logging
 import subprocess
-import time
 from datetime import time as time_cls
+from datetime import timedelta
 
 from celery import shared_task
 from django.db.models import Count, Q
+from django.utils import timezone
 from pika.exceptions import AMQPError
 
 from access_manager.utilits.dispatch_card_rpc import dispatch_card_rpc
@@ -16,11 +17,14 @@ from main.utils.access_context import get_guest_access_context
 
 logger = logging.getLogger(__name__)
 
+# How long after its check-out time a guest with auto_check_out is checked out.
+AUTO_CHECK_OUT_DELAY = timedelta(hours=6)
+
 
 @shared_task(name="main.tasks.auto_check_out")
 def auto_check_out():
     logger.info("Auto check out task run.")
-    six_hours_ago = time.time() - 21600  # 6 hours in seconds
+    six_hours_ago = timezone.now() - AUTO_CHECK_OUT_DELAY
     guests = Guest.objects.filter(is_active=True, auto_check_out=True, check_out__lte=six_hours_ago)
     guests_room_ids = set(guests.values_list("room_id", flat=True))
 
@@ -58,11 +62,12 @@ def _block_time_reached(g_settings, now_epoch):
 @shared_task
 def auto_block():
     logger.info("Auto block task run.")
-    now_epoch = int(time.time())
+    now = timezone.now()
+    now_epoch = int(now.timestamp())
     candidates = Guest.objects.filter(
         tenant__additional_info__general_settings__guest_auto_block=True,
         is_active=True,
-        check_out__lte=time.time(),
+        check_out__lte=now,
         auto_check_out=False,
     ).select_related("tenant")
 

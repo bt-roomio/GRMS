@@ -24,7 +24,7 @@ class GroupSerializer(serializers.ModelSerializer):
 
 class CardSerializer(serializers.Serializer):
     card_id = serializers.SerializerMethodField()
-    created_at = serializers.CharField()
+    created_at = serializers.DateTimeField()
     need_to_sync = serializers.SerializerMethodField()
     number = serializers.CharField()
     is_active = serializers.BooleanField()

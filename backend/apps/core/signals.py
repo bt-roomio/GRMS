@@ -12,7 +12,6 @@ def remove_default_permissions(sender, **kwargs):
         "tskv",
         "tenant",
         "session",
-        "customer",
         "logentry",
         "relation",
         "tskvlatest",

@@ -1,11 +1,11 @@
 import logging
 import secrets
+from datetime import timedelta
 
 from django.conf import settings
 from django.template.loader import render_to_string
 from django.utils import timezone
 
-from core.utils.get_time import get_mil_sec
 from fleet.models import FleetAuditLog, FleetNode
 from fleet.netbird.client import NetBirdClient
 from fleet.netbird.exceptions import NetBirdAPIError, NetBirdError
@@ -133,13 +133,13 @@ def issue_install_token(node: FleetNode, user=None) -> FleetNode:
 
     The link must not outlive the key it hands out, so the shorter TTL wins.
     """
-    ttl_ms = min(
-        settings.FLEET_INSTALL_TOKEN_TTL_HOURS * 3600 * 1000,
-        settings.NETBIRD_SETUP_KEY_TTL * 1000,
+    ttl = min(
+        timedelta(hours=settings.FLEET_INSTALL_TOKEN_TTL_HOURS),
+        timedelta(seconds=settings.NETBIRD_SETUP_KEY_TTL),
     )
 
     node.install_token = secrets.token_urlsafe(TOKEN_BYTES)
-    node.token_expires_at = get_mil_sec() + ttl_ms
+    node.token_expires_at = timezone.now() + ttl
     node.token_used_at = None
     node.save(update_fields=["install_token", "token_expires_at", "token_used_at", "updated_at"])
 
@@ -147,7 +147,7 @@ def issue_install_token(node: FleetNode, user=None) -> FleetNode:
         FleetAuditLog.ACTION.TOKEN_ISSUED,
         node=node,
         user=user,
-        detail={"expires_at": node.token_expires_at},
+        detail={"expires_at": node.token_expires_at.isoformat()},
     )
     return node
 
@@ -174,7 +174,7 @@ def verify_install_token(node: FleetNode, token: str) -> None:
     if node.token_used_at:
         raise EnrollmentError("token already used")
 
-    if not node.token_expires_at or node.token_expires_at < get_mil_sec():
+    if not node.token_expires_at or node.token_expires_at < timezone.now():
         raise EnrollmentError("token expired")
 
     if not node.netbird_setup_key:
@@ -204,7 +204,7 @@ def render_bootstrap(node: FleetNode, setup_key: str) -> str:
 
 def consume_token(node: FleetNode) -> None:
     """Burn the token and drop the plaintext key — it is single-use anyway."""
-    node.token_used_at = get_mil_sec()
+    node.token_used_at = timezone.now()
     node.netbird_setup_key = None
     node.save(update_fields=["token_used_at", "netbird_setup_key", "updated_at"])
 

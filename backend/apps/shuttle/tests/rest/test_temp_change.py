@@ -13,7 +13,6 @@ class ShuttleTempApiChangeTsKvLatestTests(BaseTestCase):
     fixtures = (
         "tenant_profile.yaml",
         "tenant.yaml",
-        "customer.yaml",
         "roles_permissions.yaml",
         "users.yaml",
         "room.yaml",
@@ -32,9 +31,8 @@ class ShuttleTempApiChangeTsKvLatestTests(BaseTestCase):
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp.data.get("message"), "Empty data")
 
-    @patch("shuttle.views.temp_change.get_mil_sec", return_value=1234567890123)
     @patch("shuttle.views.temp_change.timezone.now")
-    def test_create_new_key_creates_latest_and_history(self, mock_now, mock_ms):
+    def test_create_new_key_creates_latest_and_history(self, mock_now):
         url = reverse("shuttle:temp-api-change-ts-kv-latest", kwargs={"entity_id": str(self.dev_room_47)})
 
         fixed_dt = datetime(2025, 1, 2, 3, 4, 5, tzinfo=py_tz.utc)
@@ -50,15 +48,14 @@ class ShuttleTempApiChangeTsKvLatestTests(BaseTestCase):
         latest = TsKvLatest.objects.filter(entity_id=self.dev_room_47, key=key_obj).first()
         self.assertIsNotNone(latest)
         self.assertEqual(latest.long_v, 25)
-        self.assertEqual(latest.ts, 1234567890123)
+        self.assertEqual(latest.ts, fixed_dt)
 
         hist = TsKv.objects.filter(entity_id=self.dev_room_47, key=key_obj, ts=fixed_dt).first()
         self.assertIsNotNone(hist)
         self.assertEqual(hist.long_v, 25)
 
-    @patch("shuttle.views.temp_change.get_mil_sec", side_effect=[1111111111111, 2222222222222])
     @patch("shuttle.views.temp_change.timezone.now")
-    def test_second_post_updates_latest_and_appends_history(self, mock_now, mock_ms):
+    def test_second_post_updates_latest_and_appends_history(self, mock_now):
         url = reverse("shuttle:temp-api-change-ts-kv-latest", kwargs={"entity_id": str(self.dev_room_47)})
 
         first_dt = datetime(2025, 2, 1, 10, 0, 0, tzinfo=py_tz.utc)
@@ -73,7 +70,7 @@ class ShuttleTempApiChangeTsKvLatestTests(BaseTestCase):
         self.assertTrue(TsKv.objects.filter(entity_id=self.dev_room_47, key=key_obj, ts=first_dt, long_v=1).exists())
         latest1 = TsKvLatest.objects.get(entity_id=self.dev_room_47, key=key_obj)
         self.assertEqual(latest1.long_v, 1)
-        self.assertEqual(latest1.ts, 1111111111111)
+        self.assertEqual(latest1.ts, first_dt)
 
         # second call (updates latest, adds another TsKv row)
         mock_now.return_value = second_dt
@@ -83,7 +80,7 @@ class ShuttleTempApiChangeTsKvLatestTests(BaseTestCase):
         # latest updated
         latest2 = TsKvLatest.objects.get(entity_id=self.dev_room_47, key=key_obj)
         self.assertEqual(latest2.long_v, 2)
-        self.assertEqual(latest2.ts, 2222222222222)
+        self.assertEqual(latest2.ts, second_dt)
 
         # history appended
         self.assertTrue(TsKv.objects.filter(entity_id=self.dev_room_47, key=key_obj, ts=second_dt, long_v=2).exists())

@@ -1,134 +1,15 @@
-import uuid
 from typing import ClassVar, NamedTuple, cast
 
 from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q, UniqueConstraint
 
+from core.models import BaseModel, UpdateByModel
 from services.mapping.constants import TAG_NAME_MAX_LENGTH, Direction, OnInvalid
-from services.querysets.integration import IntegrationQuerySet
 from services.querysets.mapping import MappingProfileQuerySet
-from services.querysets.tag import TagTypeGroupQuerySet, TagTypeQuerySet
 
 
-class BaseModel(models.Model):
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    created_at = models.DateTimeField(auto_now_add=True, editable=False, null=True)
-    updated_at = models.DateTimeField(auto_now=True, editable=False, null=True)
-    created_by = models.ForeignKey("users.User", models.SET_NULL, "created_%(model_name)ss", null=True, blank=True)
-    updated_by = models.ForeignKey("users.User", models.SET_NULL, "updated_%(model_name)ss", null=True, blank=True)
-
-    class Meta:
-        abstract = True
-        ordering = ("id",)
-
-
-class Integrator(BaseModel):
-    id = None
-    name = models.CharField(max_length=20, primary_key=True)
-    client_id = models.CharField(max_length=100, null=True, blank=True)
-    description = models.TextField(null=True, blank=True)
-    additional_info = models.JSONField(null=True, blank=True)
-
-    class Meta:
-        ordering = ("-created_at",)
-
-
-class Integration(BaseModel):
-    integrator = models.ForeignKey("services.Integrator", models.CASCADE, to_field="name", db_column="integrator")
-    description = models.TextField(null=True, blank=True)
-    hotel_id = models.CharField(max_length=100, null=True, blank=True)
-    access_token = models.CharField(max_length=100, null=True, blank=True, help_text="For KeyCards")
-    additional_info = models.JSONField(null=True, blank=True)
-    enable = models.BooleanField("enable", default=False, help_text="Designates whether this integration is enable.")
-    is_active = models.BooleanField(
-        "active",
-        default=True,
-        help_text="Designates whether this user should be treated as active. "
-        "Unselect this instead of deleting accounts.",
-    )
-    tenant = models.ForeignKey("main.Tenant", models.CASCADE, "integration")
-    mapping_profile = models.ForeignKey(
-        "services.MappingProfile",
-        models.SET_NULL,
-        "integrations",
-        null=True,
-        blank=True,
-        help_text="Converts tag values to the integrator's format; empty to exchange GRMS values as they are.",
-    )
-
-    objects = IntegrationQuerySet.as_manager()
-
-    def __str__(self):
-        return f"{self.integrator} ({self.tenant})"
-
-    class Meta(BaseModel.Meta):
-        db_table = "services_integration"
-        constraints: ClassVar[list] = [
-            UniqueConstraint(
-                "integrator",
-                "tenant",
-                condition=Q(is_active=True),
-                name="unique_integration_integrator_tenant_is_active",
-            ),
-        ]
-
-
-class TagTypeGroup(BaseModel):
-    name = models.CharField(max_length=255)
-    tenant = models.ForeignKey("main.Tenant", models.CASCADE, "tag_type_groups", null=True, blank=True)
-
-    objects: ClassVar[TagTypeGroupQuerySet] = cast(TagTypeGroupQuerySet, TagTypeGroupQuerySet.as_manager())
-
-    def __str__(self):
-        return str(self.name)
-
-    class Meta(BaseModel.Meta):
-        db_table = "services_tag_type_group"
-        constraints: ClassVar[list] = [
-            UniqueConstraint(fields=("name", "tenant"), nulls_distinct=False, name="unique_tag_type_group_name_tenant"),
-        ]
-
-
-class TagType(BaseModel):
-    name = models.CharField(max_length=255)
-    tenant = models.ForeignKey(
-        "main.Tenant",
-        models.CASCADE,
-        "tag_types",
-        null=True,
-        blank=True,
-        help_text="Empty for a type shared by all tenants.",
-    )
-    group = models.ForeignKey("services.TagTypeGroup", models.PROTECT, "tag_types")
-
-    objects: ClassVar[TagTypeQuerySet] = cast(TagTypeQuerySet, TagTypeQuerySet.as_manager())
-
-    def __str__(self):
-        return str(self.name)
-
-    class Meta(BaseModel.Meta):
-        db_table = "services_tag_type"
-        constraints: ClassVar[list] = [
-            # nulls_distinct=False: shared types (tenant is NULL) must have unique names too.
-            UniqueConstraint(fields=("name", "tenant"), nulls_distinct=False, name="unique_tag_type_name_tenant"),
-        ]
-
-
-class TagRange(BaseModel):
-    tag_type = models.ForeignKey("services.TagType", models.CASCADE, "tag_ranges")
-    range_value = models.JSONField(
-        null=True, blank=True, help_text='Range definition as JSON, e.g. {"min": 16, "max": 30}.'
-    )
-
-    def __str__(self):
-        return str(self.range_value)
-
-    class Meta(BaseModel.Meta):
-        db_table = "services_tag_range"
-
-
-class MappingProfile(BaseModel):
+class MappingProfile(UpdateByModel, BaseModel):
     """An integrator's value format: ``MappingRule`` objects, each for one or more tag names, and
     ``composite_rules``, each making one integrator value of several tags.
 
@@ -167,14 +48,15 @@ class MappingProfile(BaseModel):
     def __str__(self):
         return str(self.name)
 
-    class Meta(BaseModel.Meta):
+    class Meta:
         db_table = "services_mapping_profile"
+        ordering = ("id",)
         constraints: ClassVar[list] = [
             UniqueConstraint(fields=("name", "tenant"), name="unique_mapping_profile_name_tenant"),
         ]
 
 
-class MappingProfileTarget(BaseModel):
+class MappingProfileTarget(UpdateByModel, BaseModel):
     """A target of a ``room_type`` or ``device`` profile. ``tenant`` and ``integrator`` repeat the
     profile's only for the database to keep one profile per target and integrator in a tenant:
     the profile serializer keeps them in step, and readers go by the profile's own fields."""
@@ -183,15 +65,16 @@ class MappingProfileTarget(BaseModel):
     tenant = models.ForeignKey("main.Tenant", models.CASCADE, "+")
     integrator = models.ForeignKey("services.Integrator", models.CASCADE, "+", to_field="name", db_column="integrator")
 
-    class Meta(BaseModel.Meta):
+    class Meta:
         abstract = True
 
 
 class MappingProfileRoomType(MappingProfileTarget):
     room_type = models.ForeignKey("main.RoomType", models.CASCADE, "+")
 
-    class Meta(MappingProfileTarget.Meta):
+    class Meta:
         db_table = "services_mapping_profile_room_type"
+        ordering = ("id",)
         constraints: ClassVar[list] = [
             UniqueConstraint(
                 fields=("tenant", "integrator", "room_type"), name="unique_mapping_profile_integrator_room_type"
@@ -202,8 +85,9 @@ class MappingProfileRoomType(MappingProfileTarget):
 class MappingProfileDevice(MappingProfileTarget):
     device = models.ForeignKey("main.Device", models.CASCADE, "+")
 
-    class Meta(MappingProfileTarget.Meta):
+    class Meta:
         db_table = "services_mapping_profile_device"
+        ordering = ("id",)
         constraints: ClassVar[list] = [
             UniqueConstraint(
                 fields=("tenant", "integrator", "device"), name="unique_mapping_profile_integrator_device"
@@ -232,7 +116,7 @@ SCOPE_TARGETS: dict[str, ScopeTarget] = {
 }
 
 
-class MappingRule(BaseModel):
+class MappingRule(UpdateByModel, BaseModel):
     """One rule of a profile, see ``services.mapping.engine``. The rule converts every tag whose
     name (an attribute key or a telemetry key) is in ``tag_names``, wherever its profile applies.
     A tag name belongs to one rule of a profile: the serializer checks it, the database cannot."""
@@ -261,7 +145,7 @@ class MappingRule(BaseModel):
             "on_invalid_value": self.on_invalid_value,
         }
 
-    class Meta(BaseModel.Meta):
+    class Meta:
         db_table = "services_mapping_rule"
         ordering = ("tag_names",)
         constraints: ClassVar[list] = [

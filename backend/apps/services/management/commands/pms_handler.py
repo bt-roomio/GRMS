@@ -20,7 +20,7 @@ from rest_framework.fields import ValidationError
 
 from access_manager.utilits.move_guest_cards import move_guest_cards, revoke_guest_cards
 from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
-from core.utils.date import datetime_to_unix
+from core.utils.date import to_date, to_datetime
 from main.models import Guest, Room, Tenant
 from main.observables.guest import publish_guest_changes
 from main.utils.access_context import get_guest_access_context
@@ -219,13 +219,13 @@ def handle_reservation(data):
                 "is_reservation": True,
                 "lastname": validated_data.get("last_name"),
                 "name": validated_data.get("first_name"),
-                "check_in": datetime_to_unix(validated_data.get("check_in_date")),
-                "check_out": datetime_to_unix(validated_data.get("check_out_date")),
+                "check_in": to_datetime(validated_data.get("check_in_date")),
+                "check_out": to_datetime(validated_data.get("check_out_date")),
                 "auto_check_out": False,
                 "room": new_room,
                 "reservation_number": new_room.number,
                 **stay_marks,
-                "birthday": validated_data.get("birthday", None) or None,
+                "birthday": to_date(validated_data.get("birthday")),
                 "gender": validated_data.get("gender"),
                 "language": validated_data.get("language"),
                 "nationality": validated_data.get("nationality"),
@@ -285,11 +285,11 @@ def handle_checkin(validated_data):
                 "is_reservation": False,
                 "lastname": validated_data.get("last_name"),
                 "name": validated_data.get("first_name"),
-                "check_in": datetime_to_unix(validated_data.get("check_in_date")),
-                "check_out": datetime_to_unix(validated_data.get("check_out_date")),
+                "check_in": to_datetime(validated_data.get("check_in_date")),
+                "check_out": to_datetime(validated_data.get("check_out_date")),
                 "auto_check_out": False,
                 "room": new_room,
-                "birthday": validated_data.get("birthday", None) or None,
+                "birthday": to_date(validated_data.get("birthday")),
                 "gender": validated_data.get("gender"),
                 "language": validated_data.get("language"),
                 "nationality": validated_data.get("nationality"),
@@ -385,10 +385,8 @@ def handle_guest_move(guest: Guest, data: dict):
         guest.room = new_room
         guest.name = data.get("first_name", guest.name)
         guest.lastname = data.get("last_name", guest.lastname)
-        guest.check_in = datetime_to_unix(data.get("check_in_date")) if data.get("check_in_date") else guest.check_in
-        guest.check_out = (
-            datetime_to_unix(data.get("check_out_date")) if data.get("check_out_date") else guest.check_out
-        )
+        guest.check_in = to_datetime(data.get("check_in_date")) if data.get("check_in_date") else guest.check_in
+        guest.check_out = to_datetime(data.get("check_out_date")) if data.get("check_out_date") else guest.check_out
 
         if data.get("gender"):
             guest.gender = data.get("gender")

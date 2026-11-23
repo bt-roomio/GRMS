@@ -18,7 +18,7 @@ class EmergencyStatusFilterParams(ValidatorSerializer):
 
 class TelemetryDataItemSerializer(serializers.Serializer):
     key_name = serializers.CharField()
-    ts = serializers.IntegerField()
+    ts = serializers.DateTimeField()
     value = serializers.JSONField(allow_null=True)
 
 

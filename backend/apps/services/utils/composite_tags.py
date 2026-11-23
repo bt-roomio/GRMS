@@ -10,14 +10,16 @@ that device only, the others from every device of the room.
 
 import hashlib
 import logging
+from datetime import datetime
 from typing import NamedTuple
 from uuid import UUID
+
+from rest_framework import serializers
 
 from services.mapping import composite
 from services.mapping.composite import AMBIGUOUS, MISSING
 from services.mapping.engine import SKIP, MappingError
 from services.serializers.device_tag_types import range_allowed
-from services.serializers.tag import UnixMsDateTimeField
 from services.utils.tag_write import storable, write_tag_value
 from shuttle.models import AttributeKv, TsKvLatest
 
@@ -47,7 +49,7 @@ class InputRow(NamedTuple):
     source: str
     tag_name: str
     value: object
-    ts: int | None  # Unix milliseconds
+    ts: datetime | None
     tag_ranges: list | None
 
 
@@ -125,7 +127,7 @@ def composite_fields(binding: Binding, index: InputIndex) -> dict:
     output = binding.rule["output"]
     return {
         "value": evaluate(binding, inputs),
-        "updated_at": UnixMsDateTimeField().to_representation(max(stamps)) if stamps else None,
+        "updated_at": serializers.DateTimeField().to_representation(max(stamps)) if stamps else None,
         "tag_type": output.get("tag_type"),
         "tag_ranges": composite.output_ranges(binding.rule),
     }

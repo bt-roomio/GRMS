@@ -1,8 +1,8 @@
 import pytest
 from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
+from django.utils import timezone
 
-from core.utils.get_time import get_mil_sec
 from main.models import Device
 from shuttle.models import TsKvDictionary, TsKvLatest
 
@@ -574,7 +574,7 @@ class TestTsKvLatestConsumer:
                 key_id=key.key_id,
                 defaults={
                     "long_v": 999,
-                    "ts": get_mil_sec(),
+                    "ts": timezone.now(),
                 },
             )
 

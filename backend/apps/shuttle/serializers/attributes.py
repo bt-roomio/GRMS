@@ -48,7 +48,7 @@ class AttributesChangeFilterPath(ValidatorSerializer):
 
 
 class AttributeSerializer(serializers.Serializer):
-    last_update_ts = serializers.IntegerField()
+    last_update_ts = serializers.DateTimeField()
     key_name = serializers.CharField()
     value = DynamicField()
 
@@ -59,7 +59,7 @@ class RoomAttributeSerializer(serializers.Serializer):
 
     id = serializers.UUIDField()
     key_name = serializers.CharField(source="attribute_key")
-    last_update_ts = serializers.IntegerField()
+    last_update_ts = serializers.DateTimeField()
     value = serializers.SerializerMethodField()
 
     def get_value(self, obj):

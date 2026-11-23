@@ -49,7 +49,6 @@ class MappingTestCase(BaseTestCase):
     fixtures = (
         "tenant_profile.yaml",
         "tenant.yaml",
-        "customer.yaml",
         "dashboard.yaml",
         "room_type.yaml",
         "room.yaml",

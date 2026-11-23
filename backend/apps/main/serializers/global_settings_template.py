@@ -6,6 +6,7 @@ from django.utils import timezone
 from drf_yasg.utils import swagger_serializer_method
 from rest_framework import serializers
 
+from core.utils.date import to_datetime
 from core.utils.serializers import ValidatorSerializer
 from main.models import GlobalSettingsTemplate, Room
 
@@ -175,7 +176,7 @@ class GlobalSettingsRoomSerializer(serializers.Serializer):
         template = self.context["templates"].get(applied["id"])
         if template is None:
             return {"id": applied["id"], "name": None, "status": GlobalSettingsTemplate.DELETED}
-        outdated = template.config_updated_at.timestamp() * 1000 > applied["ts"]
+        outdated = template.config_updated_at > to_datetime(applied["ts"])
         status = GlobalSettingsTemplate.OUTDATED if outdated else GlobalSettingsTemplate.UP_TO_DATE
         return {"id": template.id, "name": template.name, "status": status}
 

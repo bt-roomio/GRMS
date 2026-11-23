@@ -143,3 +143,33 @@ def convert_datetime(input_value):
 
     # If the input doesn't match any of the expected types, raise an error.
     raise ValueError("Input type must be a string, int, float, or datetime.datetime.")
+
+
+def to_datetime(value) -> datetime | None:
+    """A timezone-aware datetime from a datetime, an ISO 8601 string or a Unix timestamp (s or ms)."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value if timezone.is_aware(value) else timezone.make_aware(value, tz.utc)
+    if isinstance(value, str) and not value.lstrip("-").replace(".", "", 1).isdigit():
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if timezone.is_aware(parsed) else timezone.make_aware(parsed, tz.utc)
+    return unix_to_datetime(value)
+
+
+def to_ms(value) -> int | None:
+    """Unix milliseconds of a datetime (or anything :func:`to_datetime` takes)."""
+    dt = to_datetime(value)
+    return None if dt is None else int(dt.timestamp() * 1000)
+
+
+def to_date(value) -> date | None:
+    """A date from a date, an ISO 8601 string or a Unix timestamp (s or ms); ``None`` for empty values."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and len(value) == 10 and value[4] == "-":
+        return date.fromisoformat(value)
+    dt = to_datetime(value)
+    return None if dt is None else dt.date()

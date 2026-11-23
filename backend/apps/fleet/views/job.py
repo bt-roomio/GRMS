@@ -2,11 +2,11 @@ import logging
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 from rest_framework.exceptions import ValidationError
 from rest_framework.views import APIView, Response
 
-from core.utils.get_time import get_mil_sec
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from fleet.actions import catalog
@@ -166,13 +166,13 @@ class FleetJobCancelView(APIView):
         # A running job still has connections open; the runner writes the real
         # finish time when the last of them returns.
         if was_pending:
-            job.finished_at = get_mil_sec()
+            job.finished_at = timezone.now()
         job.updated_by = request.user
         job.save(update_fields=["status", "finished_at", "updated_by", "updated_at"])
 
         job.tasks.filter(status=FleetJobTask.STATUS.PENDING).update(
             status=FleetJobTask.STATUS.CANCELLED,
-            finished_at=get_mil_sec(),
+            finished_at=timezone.now(),
         )
 
         log_action(

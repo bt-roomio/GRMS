@@ -4,6 +4,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
 import orjson
+from django.utils import timezone
 from psycopg2 import errorcodes as pg_errorcodes
 
 from access_manager.models import CardLog
@@ -210,7 +211,7 @@ def sync_telemetry_batch(batch: list[tuple]):
     Process multiple telemetry messages in a single batch.
     batch: list of (device, topic, payload) tuples
     """
-    ts_now = get_mil_sec()
+    now = timezone.now()
     historical_objs = []
     latest_objs = []
     card_logs = []
@@ -225,13 +226,11 @@ def sync_telemetry_batch(batch: list[tuple]):
             for sub_name, telemetry_list in payload.items():
                 sub_device = get_sub_device(device, name=sub_name)
                 _process_telemetry_entries(
-                    sub_device, telemetry_list, ts_now, historical_objs, latest_objs, card_logs, updates_by_device
+                    sub_device, telemetry_list, now, historical_objs, latest_objs, card_logs, updates_by_device
                 )
                 device_ids.add(sub_device.get("id"))
         else:
-            _process_telemetry_entries(
-                device, payload, ts_now, historical_objs, latest_objs, card_logs, updates_by_device
-            )
+            _process_telemetry_entries(device, payload, now, historical_objs, latest_objs, card_logs, updates_by_device)
             device_ids.add(device.get("id"))
 
     # Bulk database operations
@@ -271,7 +270,7 @@ def sync_telemetry_batch(batch: list[tuple]):
     )
 
 
-def _process_telemetry_entries(device, payload, ts_now, historical_objs, latest_objs, card_logs, updates_by_device):
+def _process_telemetry_entries(device, payload, now, historical_objs, latest_objs, card_logs, updates_by_device):
     """Helper function to process telemetry entries for a single device"""
     device_id = device.get("id")
     entries = []
@@ -294,15 +293,13 @@ def _process_telemetry_entries(device, payload, ts_now, historical_objs, latest_
                 continue
             dict_obj = get_tskv_dict(key)
             historical_objs.append(TsKv(entity_id=device_id, key_id=dict_obj.get("key_id"), ts=ts_dt, **{field: value}))
-            latest_objs.append(
-                TsKvLatest(entity_id=device_id, key_id=dict_obj.get("key_id"), ts=ts_now, **{field: value})
-            )
+            latest_objs.append(TsKvLatest(entity_id=device_id, key_id=dict_obj.get("key_id"), ts=now, **{field: value}))
 
             updates_by_device[f"{device_id}_{device.get('tenant_id')}"].append(
                 {
                     "entity": str(device_id),
                     "key": key,
-                    "ts": ts_now,
+                    "ts": now,
                     "bool_v": value if field == "bool_v" else None,
                     "str_v": value if field == "str_v" else None,
                     "long_v": value if field == "long_v" else None,

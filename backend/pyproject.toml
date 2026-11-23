@@ -128,12 +128,13 @@ package = false
 [tool.ty.environment]
 root = ["apps", "."]
 
-# Django idioms ty reads as incompatible overrides: `class Meta(Parent.Meta)` and `objects` managers.
+# Models declare `objects: ClassVar[XQuerySet]` so callers get the queryset methods;
+# ty reads that as narrowing the inherited `Manager[Model]`.
 [[tool.ty.overrides]]
-include = ["apps/**/models.py", "apps/**/models.pyi", "apps/**/serializers/**"]
+include = ["apps/**/models.py", "apps/**/models/**"]
 
 [tool.ty.overrides.rules]
-invalid-attribute-override = "ignore"
+incompatible-attribute-override = "ignore"
 
 [tool.ruff]
 line-length = 120

@@ -54,8 +54,8 @@ class GuestTest(BaseTestCase):
         payload = {
             "name": "Guido",
             "lastname": "Van Rossum",
-            "check_in": 1722332871,
-            "check_out": 1722332912,
+            "check_in": "2024-07-30T09:47:51Z",
+            "check_out": "2024-07-30T09:48:32Z",
             "room": "df77f910-2dcd-45cf-b6be-054c744561a7",
         }
         response = self.client.post(url, payload, format="json")

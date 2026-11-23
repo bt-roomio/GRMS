@@ -1,11 +1,12 @@
 import logging
+from datetime import datetime
 from uuid import UUID
 
 from django.db import transaction
 from django.db.models import F
+from django.utils import timezone
 
 from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
-from core.utils.get_time import get_mil_sec
 from main.models import Device, GlobalSettingsTemplate
 from shuttle.models import AttributeKv, Relation
 from shuttle.utils.attributes_message import build_attributes_message
@@ -37,7 +38,7 @@ def apply_template(template: GlobalSettingsTemplate, room_ids: list[UUID]) -> li
         (AttributeKv.SERVER_SCOPE, find_compatible_field({TEMPLATE_ID_KEY: str(template.id)})),
     ]
     shared = {key: value for key, (_, value) in shared_fields.items()}
-    ts = get_mil_sec()
+    ts = timezone.now()
 
     objects, updates_by_device = [], {}
     for device_id, tenant_id in devices:
@@ -72,7 +73,7 @@ def apply_template(template: GlobalSettingsTemplate, room_ids: list[UUID]) -> li
     return device_ids
 
 
-def _attribute(device_id: UUID, scope: str, key: str, field: str, value, ts: int) -> AttributeKv:
+def _attribute(device_id: UUID, scope: str, key: str, field: str, value, ts: datetime) -> AttributeKv:
     values = dict.fromkeys(VALUE_FIELDS) | {field: value}
     return AttributeKv(
         entity_id=device_id,

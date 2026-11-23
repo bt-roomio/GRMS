@@ -9,9 +9,9 @@ and no schema changes are needed to add the next toggle.
 from typing import Any
 
 from django.db.models import Q, QuerySet
+from django.utils import timezone
 
 from alarms.constants import ATTR_GATEWAY_ACTIVE
-from core.utils.get_time import get_mil_sec
 from main.models import Device
 from shuttle.models import AttributeKv
 
@@ -37,7 +37,7 @@ def set_server_attribute(device_id, key: str, value: Any) -> AttributeKv:
         attribute_type=AttributeKv.SERVER_SCOPE,
         entity_id=device_id,
         attribute_key=key,
-        defaults={column: value, "last_update_ts": get_mil_sec()},
+        defaults={column: value, "last_update_ts": timezone.now()},
     )
     return attribute
 
@@ -61,7 +61,7 @@ def set_gateway_active(device_ids, value: bool) -> int:
         if not device_ids:
             return 0
 
-    now = get_mil_sec()
+    now = timezone.now()
     scope = {
         "entity_id__in": device_ids,
         "attribute_type": AttributeKv.SERVER_SCOPE,

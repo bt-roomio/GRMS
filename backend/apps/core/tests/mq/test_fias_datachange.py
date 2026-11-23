@@ -5,6 +5,7 @@ from django.test import TestCase
 from core.management.mq.fias import handle_fias
 from core.management.mq.fias.exceptions import LookupFailure
 from core.management.mq.fias.handlers import datachange
+from core.utils.date import unix_to_datetime
 from main.models import Guest, Room
 
 ROOM_101 = "df77f910-2dcd-45cf-b6be-054c744561a7"
@@ -65,9 +66,9 @@ class FiasDatachangeTest(TestCase):
         self.assertEqual(str(guest.room_id), ROOM_102)
         self.assertEqual(guest.name, "Ytest")
         self.assertEqual(guest.language, "English / American")
-        self.assertEqual(guest.check_in, 1787810400)
+        self.assertEqual(guest.check_in, unix_to_datetime(1787810400))
         # checkOutDate is snapped to the tenant's auto checkout time (default 12:00 UTC)
-        self.assertEqual(guest.check_out, 1788004800)
+        self.assertEqual(guest.check_out, unix_to_datetime(1788004800))
         self.assertEqual(guest.additional_info["pms_reg_num"], "4001")
         self.assertEqual(guest.additional_info["room_share"], "0")
         self.publish_guest_changes.assert_called_once()
@@ -148,8 +149,8 @@ class FiasDatachangeTest(TestCase):
         self.assertEqual(second.name, "Alexandr")
         self.assertEqual(second.lastname, "Slaven")
         # Dates and reservation number do apply to everyone on the booking
-        self.assertEqual(first.check_in, 1787810400)
-        self.assertEqual(second.check_in, 1787810400)
+        self.assertEqual(first.check_in, unix_to_datetime(1787810400))
+        self.assertEqual(second.check_in, unix_to_datetime(1787810400))
 
     def test_room_states_are_recalculated_on_both_sides(self):
         handle_fias(datachange_message(roomName="103"), self.device)

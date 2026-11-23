@@ -3,7 +3,6 @@ import contextlib
 import json
 import logging
 from collections.abc import Awaitable, Callable
-from uuid import UUID
 
 from asgiref.sync import sync_to_async
 from channels.exceptions import StopConsumer
@@ -13,17 +12,11 @@ from djangochannelsrestframework.generics import GenericAsyncAPIConsumer
 from rest_framework.exceptions import ValidationError
 from rest_framework.relations import PrimaryKeyRelatedField
 
+from core.utils.uuid_encode import UUIDEncoder
 from main.models import Device
 from users.models import User
 
 logger = logging.getLogger(__name__)
-
-
-class UUIDEncoder(json.JSONEncoder):
-    def default(self, o):
-        if isinstance(o, UUID):
-            return o.hex
-        return json.JSONEncoder.default(self, o)
 
 
 class BaseGenericAsyncAPIConsumer(GenericAsyncAPIConsumer):

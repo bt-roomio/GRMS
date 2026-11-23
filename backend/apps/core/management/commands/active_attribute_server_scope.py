@@ -2,8 +2,10 @@ import logging
 from collections import defaultdict
 
 from django.core.management.base import BaseCommand
+from django.utils import timezone
 
 from alarms.services.attributes import set_gateway_active
+from core.utils.date import to_ms
 from core.utils.get_time import get_mil_sec
 from shuttle.models import AttributeKv, Relation
 from shuttle.services.attribute_kv import publish_updates_attribute_batch
@@ -159,7 +161,7 @@ class Command(BaseCommand):
                 entity.save(update_fields=["status"])
 
             # Publish WebSocket updates for deactivated gateways
-            self._publish_deactivation_updates(attrs_to_update, current_time)
+            self._publish_deactivation_updates(attrs_to_update, timezone.now())
 
         # Handle related devices for inactive gateways
         related_deactivated = 0
@@ -242,7 +244,7 @@ class Command(BaseCommand):
         active = attrs.get("active")
         if active is not None:
             is_active, _, changed_at = active
-            if is_active is False and (changed_at or 0) < now - self.GATEWAY_DOWN_HOLD_MS:
+            if is_active is False and (to_ms(changed_at) or 0) < now - self.GATEWAY_DOWN_HOLD_MS:
                 return True
 
         return False
@@ -253,7 +255,7 @@ class Command(BaseCommand):
 
         Args:
             attrs_to_update: List of AttributeKv objects that were updated
-            current_time: Current timestamp in milliseconds
+            current_time: When the devices were deactivated
         """
         if not attrs_to_update:
             return
@@ -265,7 +267,6 @@ class Command(BaseCommand):
             tenant_id = attr.entity.tenant_id
             device_key = f"{attr.entity_id}_{tenant_id}"
 
-            logger.info("Current time: %s", current_time)
             # Add update message for this device
             updates_by_device[device_key].append(
                 {
@@ -319,7 +320,7 @@ class Command(BaseCommand):
 
         # Bulk update
         if attrs_to_update:
-            current_time = get_mil_sec()
+            current_time = timezone.now()
             AttributeKv.objects.bulk_update(attrs_to_update, ["bool_v"])
             for entity in entities_to_update:
                 entity.save(update_fields=["status"])

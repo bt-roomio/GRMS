@@ -10,7 +10,6 @@ from users.swagger.permissions import PermissionsSwagger
 
 HIDDEN_PERMS = [
     "session",
-    "customer",
     "logentry",
     "taskresult",
     "groupresult",

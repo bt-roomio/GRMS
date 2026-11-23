@@ -4,7 +4,6 @@ from typing import Any, ClassVar
 from mews.client import MewsAPIClient
 
 from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
-from core.utils.date import datetime_to_unix
 from main.models import Guest
 
 logger = logging.getLogger(__name__)
@@ -310,7 +309,7 @@ class ReservationEventHandler:
             standardized_data["nationality"] = customer.get("NationalityCode")
 
         if customer.get("BirthDate") is not None:
-            standardized_data["birthday"] = datetime_to_unix(customer.get("BirthDate"))
+            standardized_data["birthday"] = customer.get("BirthDate")
 
         return standardized_data
 

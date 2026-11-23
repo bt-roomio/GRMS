@@ -6,7 +6,6 @@ from core.management.mq.fias.exceptions import LookupFailure
 from core.management.mq.fias.handlers.checkinout import handle_checkin_checkout
 from core.management.mq.fias.utils.guests import find_room, resolve_guests_for_datachange, resolve_room
 from core.management.mq.fias.utils.payloads import build_guest_move_payload
-from core.utils.date import datetime_to_unix
 from services.management.commands.pms_handler import handle_guest_move
 
 logger = logging.getLogger(__name__)
@@ -133,7 +132,7 @@ def _update_guest_in_place(guest, payload):
     for attr, key in (("check_in", "check_in_date"), ("check_out", "check_out_date")):
         if key not in payload:
             continue
-        value = datetime_to_unix(payload[key])
+        value = payload[key]
         if getattr(guest, attr) != value:
             setattr(guest, attr, value)
             changed.append(attr)

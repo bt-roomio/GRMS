@@ -1,15 +1,13 @@
 import uuid
-from typing import ClassVar, cast
+from typing import ClassVar
 
-from django.contrib.auth.models import AbstractUser, Permission
+from django.contrib.auth.models import AbstractUser
 from django.db import models
 from django.db.models import Q, UniqueConstraint
 from django.db.models.functions import Lower
 from django.utils.translation import gettext_lazy as _
 
 from core.models import BaseModel
-from core.utils.unix_timestamp import UnixTimeStampField
-from users.querysets.role import RoleQuerySet
 from users.querysets.user import UsersManager
 from users.utils import tokens
 from users.utils.fields import expires_hour
@@ -43,13 +41,6 @@ class User(AbstractUser):
         blank=True,
         help_text=_("The tenant (hotel/property) this user belongs to"),
     )
-    customer_id = models.ForeignKey(
-        "main.Customer",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        help_text=_("Customer associated with this user"),
-    )
     tenant_group = models.ForeignKey(
         "main.TenantGroup",
         on_delete=models.SET_NULL,
@@ -75,9 +66,9 @@ class User(AbstractUser):
 
     username = None
     USERNAME_FIELD = "email"
-    REQUIRED_FIELDS = ()
+    REQUIRED_FIELDS: ClassVar[list[str]] = []
 
-    objects = UsersManager()
+    objects = UsersManager()  # ty: ignore[invalid-assignment]
 
     tenant_id: uuid.UUID
 
@@ -110,9 +101,9 @@ class ResetPassword(BaseModel):
         models.CASCADE,
         help_text=_("User who requested the password reset"),
     )
-    expires_at = UnixTimeStampField(
+    expires_at = models.DateTimeField(
         default=expires_hour,
-        help_text=_("Unix timestamp when the reset token expires"),
+        help_text=_("When the reset token expires"),
     )
 
     def save(self, *args, **kwargs):
@@ -123,82 +114,6 @@ class ResetPassword(BaseModel):
     def __str__(self):
         return self.key
 
-    class Meta(BaseModel.Meta):
+    class Meta:
         db_table = "users_reset_password"
-
-
-class Role(BaseModel):
-    name = models.CharField(max_length=255, help_text=_("Name of the role"))
-    tenant = models.ForeignKey(
-        "main.Tenant",
-        models.CASCADE,
-        related_name="roles",
-        help_text=_("Tenant (hotel/property) this role belongs to"),
-        null=True,
-        blank=True,
-    )
-    permissions = models.ManyToManyField(
-        Permission,
-        verbose_name=_("permissions"),
-        blank=True,
-        help_text=_("Specific permissions granted to this role"),
-    )
-    dashboards = models.ManyToManyField(
-        "main.Dashboard",
-        blank=True,
-        related_name="roles",
-        help_text=_("Dashboards shown to users of this role"),
-    )
-    additional_info = models.JSONField(
-        null=True,
-        blank=True,
-        help_text=_("Additional role configuration stored as JSON"),
-    )
-
-    objects: RoleQuerySet = cast(RoleQuerySet, RoleQuerySet.as_manager())
-
-    def __str__(self):
-        return self.name
-
-    class Meta(BaseModel.Meta):
-        verbose_name = "role"
-        verbose_name_plural = "roles"
-        db_table = "users_roles"
-        constraints: ClassVar = [
-            UniqueConstraint(
-                fields=["name", "tenant"],
-                condition=Q(tenant__isnull=False),
-                name="unique_role_name_tenant",
-            ),
-            UniqueConstraint(
-                fields=["name"],
-                condition=Q(tenant__isnull=True),
-                name="unique_role_name_no_tenant",
-            ),
-        ]
-        ordering = ("-created_at",)
-
-
-class DashboardPosition(BaseModel):
-    """Where a dashboard sits in a user's own ordering; dashboards without a row go last."""
-
-    user = models.ForeignKey(
-        User,
-        models.CASCADE,
-        related_name="dashboard_positions",
-        help_text=_("User this ordering belongs to"),
-    )
-    dashboard = models.ForeignKey(
-        "main.Dashboard",
-        models.CASCADE,
-        related_name="positions",
-        help_text=_("Dashboard being positioned"),
-    )
-    position = models.PositiveIntegerField(help_text=_("Zero-based place in the user's list"))
-
-    class Meta(BaseModel.Meta):
-        db_table = "users_dashboard_positions"
-        ordering = ("position",)
-        constraints: ClassVar = [
-            UniqueConstraint(fields=["user", "dashboard"], name="unique_dashboard_position_user"),
-        ]
+        ordering = ("id",)

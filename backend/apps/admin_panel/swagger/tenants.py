@@ -40,7 +40,7 @@ _TENANT_DETAIL_EXAMPLE = {
     "phone": "",
     "region": "",
     "state": "",
-    "zip": "",
+    "postal_code": "",
     "online_rooms": 12,
     "offline_rooms": 3,
     "total_rooms": 15,

@@ -1,21 +1,7 @@
-from datetime import datetime
-
 from rest_framework import serializers
 
-from core.utils.date import unix_to_datetime
 from services.utils.values import get_non_null_value
 from shuttle.models import AttributeKv
-
-
-class UnixMsDateTimeField(serializers.DateTimeField):
-    """Renders the Unix-millisecond timestamps stored by AttributeKv (``last_update_ts``)
-    and TsKvLatest (``ts``) as an ISO 8601 datetime, so API consumers never see the raw
-    epoch value."""
-
-    def to_representation(self, value):
-        if value is not None and not isinstance(value, datetime):
-            value = unix_to_datetime(value)
-        return super().to_representation(value)
 
 
 class _RoomTagSerializer(serializers.Serializer):
@@ -32,15 +18,15 @@ class _RoomTagSerializer(serializers.Serializer):
 
 class RoomAttributeTagSerializer(_RoomTagSerializer):
     tag_name = serializers.CharField(source="attribute_key")
-    updated_at = UnixMsDateTimeField(source="last_update_ts")
+    updated_at = serializers.DateTimeField(source="last_update_ts")
 
 
 class RoomTelemetryTagSerializer(_RoomTagSerializer):
     tag_name = serializers.CharField(source="key__key")
-    updated_at = UnixMsDateTimeField(source="ts")
+    updated_at = serializers.DateTimeField(source="ts")
 
 
-class TagUpdatedAtField(UnixMsDateTimeField):
+class TagUpdatedAtField(serializers.DateTimeField):
     """Picks the timestamp column of whichever model backs the tag: AttributeKv keeps it in
     ``last_update_ts``, TsKvLatest in ``ts``."""
 

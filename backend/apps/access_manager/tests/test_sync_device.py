@@ -19,7 +19,6 @@ class SyncDeviceAPITest(BaseTestCase):
         "guest.yaml",
         "public_space.yaml",
         "public_space_device.yaml",
-        "customer.yaml",
         "device_profile.yaml",
         "device.yaml",
         "group.yaml",

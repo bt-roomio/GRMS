@@ -2,6 +2,7 @@ from hoteza.utils.exception import JsonValidationError
 
 from rest_framework import serializers
 
+from core.utils.date import unix_to_datetime
 from main.models import Guest, Room, Tenant
 from main.serializers.guest import GuestMoveRoomSerializer
 from services.utils.const import HOTEZA
@@ -20,6 +21,12 @@ class GuestChangeSerializer(serializers.Serializer):
     roomShare = serializers.CharField()
     swapFlag = serializers.CharField()
     profileNum = serializers.CharField(allow_null=True, allow_blank=True)
+
+    def validate_departureDateTS(self, value):
+        try:
+            return unix_to_datetime(int(value))
+        except (TypeError, ValueError, OverflowError):
+            raise JsonValidationError({"result": 9, "message": "Invalid departureDateTS format!"})
 
     @staticmethod
     def convert_fields(attrs):

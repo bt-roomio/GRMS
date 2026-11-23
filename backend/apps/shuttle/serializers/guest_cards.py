@@ -10,10 +10,10 @@ class GuestCardSerializer(serializers.ModelSerializer):
     card_number = serializers.CharField(source="card.number")
     is_pwd = serializers.BooleanField(source="card.is_pwd")
     guest_name = serializers.SerializerMethodField()
-    guest_check_in = serializers.IntegerField(source="guest.check_in")
+    guest_check_in = serializers.DateTimeField(source="guest.check_in")
     guest_id = serializers.CharField(source="guest.id")
     need_to_sync = serializers.SerializerMethodField()
-    created_at = serializers.CharField()
+    created_at = serializers.DateTimeField()
 
     class Meta:
         model = GuestCard

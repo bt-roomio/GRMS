@@ -1,6 +1,7 @@
-import datetime
+from datetime import timedelta
 
 from django.db.models import Count, Func
+from django.utils import timezone
 
 from core.querysets.base_queryset import BaseQuerySet
 
@@ -11,8 +12,8 @@ class RoomHistoryQuerySet(BaseQuerySet):
 
         query = self.filter(tenant=tenant)
 
-        today_midnight = datetime.datetime.combine(datetime.date.today(), datetime.time.min).timestamp()
-        yesterday_midnight = today_midnight - 86400
+        today_midnight = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+        yesterday_midnight = today_midnight - timedelta(days=1)
 
         query = query.filter(created_at__gte=yesterday_midnight, created_at__lt=today_midnight)
 

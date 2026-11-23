@@ -3,6 +3,7 @@ import logging
 import orjson
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from core.management.mq.devices.device_cache import (
     _DEVICE_MEMORY_CACHE,
@@ -87,7 +88,7 @@ def _ensure_relation(from_id: str, to_id: str):
         to_type="DEVICE",
         relation_type_group="COMMON",
         relation_type="Created",
-        defaults={"updated_at": get_mil_sec()},
+        defaults={"updated_at": timezone.now()},
     )
     redis_client.set(cache_key, "1", ex=RELATION_CACHE_TTL)
 
@@ -188,6 +189,6 @@ def get_or_create_device(name, from_device):
         to_type="DEVICE",
         relation_type_group="COMMON",
         relation_type="Created",
-        defaults={"from_id_id": from_device.get("id"), "updated_at": get_mil_sec()},
+        defaults={"from_id_id": from_device.get("id"), "updated_at": timezone.now()},
     )
     return obj
