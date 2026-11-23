@@ -29,7 +29,7 @@ def _patch_io(stack: ExitStack, cache: dict, sub_id: str = "d1", db_attrs=None, 
         patch.object(sad, "publish_updates_attribute_batch_async", new=AsyncMock())
     )
     stack.enter_context(patch.object(sad, "publish_room_status_async", new=AsyncMock()))
-    stack.enter_context(patch.object(sad, "publish_device", MagicMock()))
+    stack.enter_context(patch.object(sad, "publish_device_async", new=AsyncMock()))
 
     attr_objs = MagicMock()
     attr_objs.filter.return_value.order_by.return_value = db_attrs or []

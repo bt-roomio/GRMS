@@ -12,7 +12,7 @@ from core.management.mq.devices.get_device import get_sub_device
 from core.utils.cache import invalidate_quick_cache
 from core.utils.date import to_datetime, to_ms
 from main.models import Device
-from main.observables.device import publish_device
+from main.observables.device import publish_device_async
 from main.observables.room_status_async import publish_room_status_async
 from shuttle.models import AttributeKv
 from shuttle.services.attribute_kv_async import publish_updates_attribute_batch_async
@@ -389,7 +389,7 @@ async def sync_state_device_batch_async(batch: list[tuple]):
     for device in devices_for_room_status:
         try:
             await publish_room_status_async(device)
-            await sync_to_async(publish_device, thread_sensitive=True)(device)
+            await publish_device_async(device)
             tenant_ids_to_invalidate.add(device.tenant_id)
         except Exception as e:
             logger.warning("Failed to publish room status for device %s: %s", device.id, e)
