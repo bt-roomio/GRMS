@@ -119,7 +119,8 @@ dev = [
   "pytest-asyncio==1.1.0",
   "pytest-django==4.11.1",
   "pre-commit>=4.6.0",
-  "ruff==0.17.0",
+  "ruff>=0.17.0",
+  "isort>=8.0.1",
 ]
 
 [tool.uv]
