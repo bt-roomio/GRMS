@@ -99,8 +99,10 @@ class GuestSerializer(serializers.ModelSerializer):
         if new_room and not new_room.guests.exists():
             new_room.save(update_fields=["state"])
 
+        # An extension moves an existing check-out later. A guest without one has nothing
+        # to extend: its blocked cards were blocked by hand, not by auto_block.
         new_checkout = validated_data.get("check_out")
-        if new_checkout and new_checkout > instance.check_out:
+        if new_checkout and instance.check_out and new_checkout > instance.check_out:
             blocked_guest_cards = access_context.get("blocked_guest_cards")
             if blocked_guest_cards:
                 for device in access_context.get("devices"):  # ty: ignore
