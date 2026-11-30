@@ -46,7 +46,7 @@ class CreateTenantGroupSerializer(serializers.ModelSerializer):
 
     def validate_email(self, value):
         normalized = value.lower()
-        if User.objects.filter(email__iexact=normalized).exists():
+        if User.objects.filter(email=normalized).exists():
             raise serializers.ValidationError(f"User with email '{normalized}' already exists.")
         return normalized
 

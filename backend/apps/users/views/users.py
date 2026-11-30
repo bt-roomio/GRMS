@@ -11,7 +11,7 @@ from core.utils.permission import check_perms
 from users.models import Role, User
 from users.serializers.user import UserDetailSerializer, UserParams, UserSerializer
 from users.swagger.users import UserDetailSwagger, UserSwagger
-from users.utils.tenant_access import available_tenants_qs, is_unscoped_superuser
+from users.utils.tenant_access import available_tenants_qs
 
 
 def reachable_users(request, queryset=None):
@@ -23,7 +23,7 @@ def reachable_users(request, queryset=None):
     scope collapses to their own hotel, exactly as the old tenant filter did.
     """
     queryset = User.objects.all() if queryset is None else queryset
-    if is_unscoped_superuser(request.user):
+    if request.user.is_unscoped_superuser:
         return queryset
     return queryset.filter(tenant__in=available_tenants_qs(request.user))
 
@@ -60,14 +60,14 @@ class UserDetailView(APIView):
             Prefetch("roles", queryset=Role.objects.prefetch_related("dashboards").order_by("name")),
             Prefetch("roles__permissions", queryset=Permission.objects.order_by("-id")),
         )
-        instance = get_object_or_404(reachable_users(request, queryset), id=pk, is_active=True)
+        instance = get_object_or_404(reachable_users(request, queryset).active(), id=pk)
         serializer = UserDetailSerializer(instance)
         return Response(serializer.data)
 
     @swagger_auto_schema(tags=["Users, User"], responses=UserDetailSwagger, request_body=UserSerializer)
     @check_perms(["users.change_user"])
     def put(self, request, pk):
-        instance = get_object_or_404(reachable_users(request), id=pk, is_active=True)
+        instance = get_object_or_404(reachable_users(request).active(), id=pk)
         serializer = UserSerializer(instance, data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         serializer.save()
@@ -76,7 +76,7 @@ class UserDetailView(APIView):
     @swagger_auto_schema(tags=["Users, User"], responses={})
     @check_perms(["users.delete_user"])
     def delete(self, request, pk):
-        instance = get_object_or_404(User, id=pk, tenant_id=request.user.tenant_id, is_active=True)
+        instance = get_object_or_404(User.objects.active(), id=pk, tenant_id=request.user.tenant_id)
         instance.is_active = False
         instance.save()
         return Response({"message": "User deactivated"}, 200)

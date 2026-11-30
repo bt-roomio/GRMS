@@ -75,7 +75,7 @@ class AdminTenantGroupDetailView(APIView):
     )
     def get(self, request, group_id):
         group = get_object_or_404(scoped_groups(request).count_tenants(), pk=group_id)
-        user = User.objects.filter(tenant_group=group, is_active=True, is_superuser=True).first()
+        user = User.objects.active().filter(tenant_group=group, is_superuser=True).first()
         return Response(TenantGroupSerializer(group, context={"user": user}).data)
 
     @swagger_auto_schema(
@@ -90,7 +90,7 @@ class AdminTenantGroupDetailView(APIView):
         serializer = UpdateTenantGroupSerializer(group, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
-        user = User.objects.filter(tenant_group=group, is_active=True, is_superuser=True).first()
+        user = User.objects.active().filter(tenant_group=group, is_superuser=True).first()
         return Response(TenantGroupSerializer(group, context={"user": user}).data)
 
     @swagger_auto_schema(

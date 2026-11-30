@@ -9,7 +9,6 @@ from rest_framework.views import APIView
 from core.utils.permission import IsSuperUser
 from users.models import User
 from users.serializers.jwt_token import build_tokens_for
-from users.utils.tenant_access import is_unscoped_superuser
 
 
 class ImpersonateView(APIView):
@@ -25,8 +24,8 @@ class ImpersonateView(APIView):
         # A chain admin may only step into users of their own chain. An unpinned
         # superuser reaches everyone, hotel-less accounts (other superusers, chain
         # admins) included — filtering by tenant alone would silently drop those.
-        reachable = User.objects.all()
-        if not is_unscoped_superuser(request.user):
+        reachable = User.objects.active()
+        if not request.user.is_unscoped_superuser:
             reachable = reachable.filter(tenant__in=scoped_tenants(request))
-        user = get_object_or_404(reachable, id=user_id, is_active=True)
+        user = get_object_or_404(reachable, id=user_id)
         return Response(build_tokens_for(user))

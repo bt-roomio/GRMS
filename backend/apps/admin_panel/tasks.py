@@ -11,7 +11,7 @@ def send_activation_email(user_id):
     from users.utils.emails import send_reset_link_email
 
     try:
-        user = User.objects.get(id=user_id, is_active=True)
+        user = User.objects.active().get(id=user_id)
         send_reset_link_email(user, send_activation_mail=True)
         logger.info("Activation email sent to user %s", user_id)
     except User.DoesNotExist:

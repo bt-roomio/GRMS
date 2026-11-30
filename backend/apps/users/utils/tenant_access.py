@@ -1,16 +1,6 @@
 from django.apps import apps
 
 
-def is_chain_admin(user):
-    """A superuser pinned to one hotel chain — powerful, but only inside that chain."""
-    return bool(user.is_superuser and user.tenant_group_id)
-
-
-def is_unscoped_superuser(user):
-    """A superuser with no chain pin: the only tier that reaches the whole system."""
-    return bool(user.is_superuser and not user.tenant_group_id)
-
-
 def available_tenants_qs(user):
     """
     Tenants the user is allowed to work with.
@@ -21,11 +11,11 @@ def available_tenants_qs(user):
     on user type.
 
     The pin only narrows `is_superuser`; on its own it grants nothing, which is
-    why `is_chain_admin` demands both flags.
+    why `User.is_chain_admin` demands both flags.
     """
     tenant_model = apps.get_model("main", "Tenant")
 
-    if is_chain_admin(user):
+    if user.is_chain_admin:
         return tenant_model.objects.filter(group_id=user.tenant_group_id)
 
     if user.is_superuser:

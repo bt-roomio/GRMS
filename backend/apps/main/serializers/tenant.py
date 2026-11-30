@@ -164,7 +164,7 @@ class CreateTenantSerializer(serializers.Serializer):
         email, title = attrs.get("email"), attrs.get("title")
 
         normalized = email.lower()
-        if User.objects.filter(email__iexact=normalized).exists():
+        if User.objects.filter(email=normalized).exists():
             raise serializers.ValidationError(f"User with email '{normalized}' already exists.")
 
         if Tenant.objects.filter(title__iexact=title).exists():

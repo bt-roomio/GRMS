@@ -116,7 +116,7 @@ class AlarmAssignView(APIView):
 
         assignee = None
         if data.get("assignee"):
-            assignee = get_object_or_404(User, pk=data["assignee"], tenant_id=alarm.tenant_id, is_active=True)
+            assignee = get_object_or_404(User.objects.active(), pk=data["assignee"], tenant_id=alarm.tenant_id)
 
         assign_alarm(alarm, timezone.now(), assignee=assignee, user=request.user)
         publish_alarms([alarm.tenant_id])

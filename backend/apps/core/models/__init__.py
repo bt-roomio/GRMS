@@ -2,6 +2,7 @@
 
 from core.models.base import BaseModel, BaseModelTs, UpdateByModel
 from core.models.behaviors import FullCleanOnSaveMixin, ValueFieldMixin
+from core.models.fields import LowercaseEmailField
 from core.models.mixins import CreatedTrackingMixin, UpdatedTrackingMixin, UUIDPrimaryKeyMixin
 
 __all__ = [
@@ -9,6 +10,7 @@ __all__ = [
     "BaseModelTs",
     "CreatedTrackingMixin",
     "FullCleanOnSaveMixin",
+    "LowercaseEmailField",
     "UUIDPrimaryKeyMixin",
     "UpdateByModel",
     "UpdatedTrackingMixin",

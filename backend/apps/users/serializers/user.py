@@ -9,7 +9,7 @@ from main.models import Dashboard
 from main.serializers.dashboard import SimpleDashboardSerializer
 from users.models import Role, User
 from users.serializers.role import RoleSimpleSerializer
-from users.utils.tenant_access import available_tenants_qs, is_unscoped_superuser
+from users.utils.tenant_access import available_tenants_qs
 
 
 class SimpleUserSerializer(serializers.ModelSerializer):
@@ -83,7 +83,7 @@ class UserSerializer(serializers.ModelSerializer):
         a system-wide account, which only an unscoped superuser may create.
         """
         request = self.context.get("request")
-        if request is None or is_unscoped_superuser(request.user):
+        if request is None or request.user.is_unscoped_superuser:
             return value
         if value is None:
             raise serializers.ValidationError("Only an unscoped superuser can leave a user without a tenant.")
@@ -152,10 +152,14 @@ class UserSerializer(serializers.ModelSerializer):
             return f"Dashboard out of scope: {', '.join(outsiders)}."
         return None
 
+    def validate_phone(self, value):
+        # Clients may still send `null` for "no phone"; the column keeps a single empty value.
+        return value or ""
+
     def validate_email(self, value):
         normalized_email = value.lower()
 
-        user = User.objects.filter(email__iexact=normalized_email, is_active=True)
+        user = User.objects.active().filter(email=normalized_email)
         if self.instance:
             if user.exclude(pk=self.instance.pk).exists():
                 raise serializers.ValidationError("User with this email already exists!")
@@ -202,7 +206,10 @@ class UserSerializer(serializers.ModelSerializer):
             "dashboards",
             "is_active",
         )
-        extra_kwargs: ClassVar[dict[str, dict[str, bool]]] = {"is_superuser": {"read_only": True}}
+        extra_kwargs: ClassVar[dict[str, dict[str, bool]]] = {
+            "is_superuser": {"read_only": True},
+            "phone": {"allow_null": True},
+        }
         list_serializer_class = UserListSerializer
 
 

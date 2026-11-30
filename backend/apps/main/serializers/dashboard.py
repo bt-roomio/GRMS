@@ -62,7 +62,7 @@ class DashboardSerializer(serializers.ModelSerializer):
     """
 
     user_ids = serializers.PrimaryKeyRelatedField(
-        many=True, queryset=User.objects.filter(is_active=True), write_only=True, required=False
+        many=True, queryset=User.objects.active(), write_only=True, required=False
     )
     role_ids = serializers.PrimaryKeyRelatedField(
         many=True, queryset=Role.objects.all(), write_only=True, required=False

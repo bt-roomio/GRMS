@@ -6,10 +6,10 @@ from urllib.parse import urlencode
 
 import requests
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import redirect
 
+from users.models import User
 from users.serializers.jwt_token import build_tokens_for
 
 KC_BASE = settings.KC_BASE_URL
@@ -88,9 +88,8 @@ def kc_callback(request):
     if not email:
         return JsonResponse({"detail": "No email from Keycloak"}, status=400)
 
-    User = get_user_model()
     try:
-        user = User.objects.get(email=email, is_active=True)
+        user = User.objects.active().get(email=email)
     except User.DoesNotExist:
         return JsonResponse({"detail": "User not allowed"}, status=403)
 

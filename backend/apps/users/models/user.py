@@ -7,31 +7,25 @@ from django.db.models import Q, UniqueConstraint
 from django.db.models.functions import Lower
 from django.utils.translation import gettext_lazy as _
 
-from core.models import BaseModel
+from core.models import BaseModel, LowercaseEmailField, UUIDPrimaryKeyMixin
 from users.querysets.user import UsersManager
 from users.utils import tokens
 from users.utils.fields import expires_hour
 
 
-class User(AbstractUser):
-    id = models.UUIDField(
-        primary_key=True,
-        default=uuid.uuid4,
-        editable=False,
-        help_text=_("Unique identifier for the user"),
-    )
-    email = models.EmailField(
+class User(UUIDPrimaryKeyMixin, AbstractUser):
+    email = LowercaseEmailField(
         help_text=_("Email address used for authentication and communication"),
     )
     additional_info = models.JSONField(
+        default=dict,
         blank=True,
-        null=True,
         help_text=_("Additional user information stored as JSON"),
     )
     phone = models.CharField(
         max_length=255,
         blank=True,
-        null=True,
+        default="",
         help_text=_("User's phone number"),
     )
     tenant = models.ForeignKey(
@@ -39,6 +33,7 @@ class User(AbstractUser):
         on_delete=models.CASCADE,
         null=True,
         blank=True,
+        related_name="users",
         help_text=_("The tenant (hotel/property) this user belongs to"),
     )
     tenant_group = models.ForeignKey(
@@ -68,15 +63,20 @@ class User(AbstractUser):
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: ClassVar[list[str]] = []
 
-    objects = UsersManager()  # ty: ignore[invalid-assignment]
+    objects: ClassVar[UsersManager] = UsersManager()
 
-    tenant_id: uuid.UUID
+    tenant_id: uuid.UUID | None
+    tenant_group_id: uuid.UUID | None
 
-    # TODO: optimise
-    def save(self, *args, **kwargs):
-        if self.email:
-            self.email = self.email.lower()
-        super().save(*args, **kwargs)
+    @property
+    def is_chain_admin(self) -> bool:
+        """A superuser pinned to one hotel chain — powerful, but only inside that chain."""
+        return self.is_superuser and self.tenant_group_id is not None
+
+    @property
+    def is_unscoped_superuser(self) -> bool:
+        """A superuser with no chain pin: the only tier that reaches the whole system."""
+        return self.is_superuser and self.tenant_group_id is None
 
     class Meta:
         db_table = "users_users"
