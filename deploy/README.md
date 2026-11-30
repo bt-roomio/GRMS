@@ -95,7 +95,7 @@ make up-all
 
 - Bind-mount кода (`../backend:/app`) — hot-reload без пересборки образа
 - Открытые порты: postgres `5433`, pgbouncer `6432`, redis `6379/6380`, rabbit `15672`
-- Django запускается через `runserver` (не gunicorn)
+- Django запускается через `uvicorn --reload` (не gunicorn); `daphne` в образ не входит (dev-зависимость)
 - Frontend запускается через `yarn dev` (Vite dev-сервер на порту `5173`)
 - `nginx-proxy` и `letsencrypt` не запускаются
 

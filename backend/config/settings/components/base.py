@@ -1,6 +1,7 @@
 import os
 import sys
 import warnings
+from importlib.util import find_spec
 
 from config.settings.components import BASE_DIR, env_bool, env_list
 
@@ -12,13 +13,10 @@ warnings.filterwarnings(
     module="django.db.backends.utils",
 )
 
-# See https://docs.djangoproject.com/en/5.0/howto/deployment/checklist/
-
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "ABCD")
 
 # TESTING mode - check both sys.argv and environment variable
 _test_arg_check = any(arg in sys.argv for arg in ["test"]) or any("pytest" in arg for arg in sys.argv)
-
 TESTING = _test_arg_check or env_bool("DJANGO_TESTING")
 
 # For pytest
@@ -30,14 +28,11 @@ ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS")
 
 # Silence system checks
 # auth.W004: Email is unique per is_active=True via UniqueConstraint
-SILENCED_SYSTEM_CHECKS = [
-    "auth.W004",
-]
+SILENCED_SYSTEM_CHECKS = ["auth.W004"]
 
 # Application definition
 
 INSTALLED_APPS = [
-    "daphne",
     "django_prometheus",
     "django.contrib.admin",
     "django.contrib.auth",
@@ -70,6 +65,11 @@ INSTALLED_APPS = [
     "fleet",
     "alarms",
 ]
+
+# daphne is a dev-only dependency: it turns `runserver` into an ASGI server (WebSockets).
+# It must come before django.contrib.staticfiles, which also overrides `runserver`.
+if find_spec("daphne") is not None:
+    INSTALLED_APPS.insert(0, "daphne")
 
 MIDDLEWARE = [
     "django_prometheus.middleware.PrometheusBeforeMiddleware",
