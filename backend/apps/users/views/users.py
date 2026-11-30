@@ -76,7 +76,7 @@ class UserDetailView(APIView):
     @swagger_auto_schema(tags=["Users, User"], responses={})
     @check_perms(["users.delete_user"])
     def delete(self, request, pk):
-        instance = get_object_or_404(User.objects.active(), id=pk, tenant_id=request.user.tenant_id)
+        instance = get_object_or_404(reachable_users(request).active(), id=pk)
         instance.is_active = False
         instance.save()
         return Response({"message": "User deactivated"}, 200)
