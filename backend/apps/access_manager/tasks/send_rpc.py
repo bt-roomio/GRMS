@@ -54,7 +54,7 @@ def send_rpc_request(
 
     if device and not device.status:
         need_sync(cards, device, access, user=user, reason="Device is not connected", source=source)
-        fail_response.update({"success": False, "message": "Device is not connected !"})
+        fail_response.update({"success": False, "message": "Device is not connected !", "unreachable": True})
         logger.debug("Device is not connected ! ")
         return fail_response
 
@@ -86,7 +86,18 @@ def send_rpc_request(
             )
             return fail_response
 
-        elif has_message and is_success and access != 0:
+        elif has_message and access != 0:
+            if not is_success:
+                not sync and need_sync(
+                    cards,
+                    device,
+                    access,
+                    user=user,
+                    reason="Device rejected the activation request",
+                    source=source,
+                )
+                fail_response.update({"message": "Device rejected the activation request!"})
+                return fail_response
             if sync:
                 return {
                     "success": True,
@@ -110,5 +121,5 @@ def send_rpc_request(
             reason="No response from device within timeout",
             source=source,
         )
-        fail_response.update({"message": "Time out error!"})
+        fail_response.update({"message": "Time out error!", "unreachable": True})
         return fail_response

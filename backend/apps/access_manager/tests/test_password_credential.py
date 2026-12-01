@@ -1,10 +1,12 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+from django.core.cache import cache
 from django.test import TestCase
 
 from access_manager.models import Card, GuestCard, NeedSyncDevice
 from access_manager.serializers.guest_card import GuestCardRequestSerializer
 from access_manager.tasks.send_rpc import send_rpc_request
+from access_manager.tasks.sync_device import SYNC_LOCK_PREFIX
 from access_manager.utilits.pin_to_card import pin_to_card_number
 from access_manager.utilits.prepare_rpc_request import prepare_rpc_request
 from main.models import Device, Guest
@@ -201,6 +203,19 @@ class SendRpcRequestPwdTest(TestCase):
         self.assertIsNotNone(sync_row)
         self.assertTrue(sync_row.card.is_pwd)
 
+    @patch("access_manager.tasks.send_rpc.time.sleep")
+    @patch("access_manager.tasks.send_rpc.RPCMessage")
+    @patch("access_manager.tasks.send_rpc.connect_to_rabbitmq")
+    @patch("access_manager.tasks.send_rpc.send_to_rabbitmq")
+    def test_activation_rejected_returns_without_waiting(self, _send, _connect, mock_rpc, mock_sleep):
+        mock_rpc.objects.filter.return_value.first.return_value = MagicMock(additional_info='{"success": false}')
+
+        result = send_rpc_request(self.device_id, ["11 22 33 44"], 1, sync=True)
+
+        self.assertFalse(result["success"])
+        self.assertNotIn("unreachable", result)
+        mock_sleep.assert_not_called()
+
     def test_pin_to_card_number(self):
         self.assertEqual(pin_to_card_number(123456), "01 02 03 04 05 06")
         self.assertEqual(pin_to_card_number("908172"), "09 00 08 01 07 02")
@@ -271,6 +286,9 @@ class SyncDevicesTaskPwdGroupingTest(TestCase):
         self.device_id = "47aef21b-6cc9-4ec5-8573-1a6f491940c0"
         self.device = Device.objects.get(id=self.device_id)
         self.tenant_id = self.device.tenant_id
+        # sync_device_card_group.delay is mocked here, so nothing releases the locks it would take.
+        cache.delete_pattern(f"{SYNC_LOCK_PREFIX}:*")
+        self.addCleanup(cache.delete_pattern, f"{SYNC_LOCK_PREFIX}:*")
 
     @patch("access_manager.tasks.sync_device.sync_device_card_group.delay")
     def test_pwd_rows_dispatch_with_is_pwd_true(self, mock_dispatch):
@@ -341,6 +359,64 @@ class SyncDevicesTaskPwdGroupingTest(TestCase):
 
         mock_dispatch.assert_called_once()
         self.assertEqual(mock_dispatch.call_args.kwargs, {"source": Guest.SOURCE.ROOMIO, "user_id": requester_id})
+
+    @patch("access_manager.tasks.sync_device.sync_device_card_group.delay")
+    def test_group_in_flight_is_not_dispatched_again(self, mock_dispatch):
+        from access_manager.tasks.sync_device import sync_devices_task
+
+        card = Card.objects.create(number="55 66 77 88", tenant_id=self.tenant_id)
+        NeedSyncDevice.objects.create(
+            card=card, device=self.device, need_sync=True, additional_info={"message_params": {"access": 1}}
+        )
+
+        sync_devices_task(device_ids=[self.device_id])
+        result = sync_devices_task(device_ids=[self.device_id])
+
+        mock_dispatch.assert_called_once()
+        self.assertEqual(result["dispatched"], 0)
+
+    @patch("access_manager.tasks.sync_device.sync_device_card_group.delay", side_effect=ConnectionError("broker down"))
+    def test_failed_dispatch_releases_lock(self, _):
+        from access_manager.tasks.sync_device import sync_devices_task, sync_lock_key
+
+        card = Card.objects.create(number="55 66 77 88", tenant_id=self.tenant_id)
+        NeedSyncDevice.objects.create(
+            card=card, device=self.device, need_sync=True, additional_info={"message_params": {"access": 1}}
+        )
+
+        with self.assertRaises(ConnectionError):
+            sync_devices_task.run(device_ids=[self.device_id])
+
+        self.assertIsNone(cache.get(sync_lock_key(self.device_id, 1, False)))
+
+    @patch("access_manager.tasks.sync_device.sync_device_card_group.delay")
+    def test_lock_is_per_device_access_and_type(self, mock_dispatch):
+        from access_manager.tasks.sync_device import sync_devices_task
+
+        for number, is_pwd, access in (("55 66 77 88", False, 1), ("99 88 77 66", False, 0), ("482915", True, 1)):
+            card = Card.objects.create(number=number, tenant_id=self.tenant_id, is_pwd=is_pwd)
+            NeedSyncDevice.objects.create(
+                card=card, device=self.device, need_sync=True, additional_info={"message_params": {"access": access}}
+            )
+
+        result = sync_devices_task(device_ids=[self.device_id])
+
+        self.assertEqual(result["dispatched"], 3)
+        self.assertEqual(mock_dispatch.call_count, 3)
+
+    @patch("access_manager.tasks.sync_device.sync_device_card_group.delay")
+    def test_offline_device_is_not_dispatched(self, mock_dispatch):
+        from access_manager.tasks.sync_device import sync_devices_task
+
+        Device.objects.filter(id=self.device_id).update(status=False)
+        card = Card.objects.create(number="55 66 77 88", tenant_id=self.tenant_id)
+        NeedSyncDevice.objects.create(
+            card=card, device=self.device, need_sync=True, additional_info={"message_params": {"access": 1}}
+        )
+
+        sync_devices_task(device_ids=[self.device_id])
+
+        mock_dispatch.assert_not_called()
 
     @patch("access_manager.tasks.sync_device.send_rpc_request", return_value={"success": True})
     def test_requests_queued_without_source_replay_as_auto(self, mock_send):
@@ -434,6 +510,56 @@ class SyncDeviceCardGroupClearsOnlySentRowsTest(TestCase):
             [["11 22 33 44"], ["55 66 77 88"]],
         )
         self.assertEqual(self._pending(), {"55 66 77 88", "99 88 77 66", "482915"})
+
+    @patch("access_manager.tasks.sync_device.send_rpc_request")
+    def test_stops_after_unreachable_device(self, mock_send):
+        from access_manager.tasks.sync_device import sync_device_card_group
+
+        self.device.device_profile_id = SendRpcRequestPwdTest.NON_DEFAULT_PROFILE_ID
+        self.device.save(update_fields=["device_profile"])
+        mock_send.return_value = {"success": False, "unreachable": True}
+
+        sync_device_card_group(str(self.device.id), ["11 22 33 44", "55 66 77 88"], 1)
+
+        mock_send.assert_called_once()
+        self.assertEqual(len(self._pending()), 4)
+
+    @patch("access_manager.tasks.sync_device.send_rpc_request", return_value={"success": True})
+    def test_releases_lock_when_done(self, _):
+        from access_manager.tasks.sync_device import SYNC_LOCK_TTL, sync_device_card_group, sync_lock_key
+
+        key = sync_lock_key(str(self.device.id), 1, False)
+        cache.set(key, 1, SYNC_LOCK_TTL)
+
+        sync_device_card_group(str(self.device.id), ["11 22 33 44"], 1)
+
+        self.assertIsNone(cache.get(key))
+
+    @patch("access_manager.tasks.sync_device.send_rpc_request", side_effect=RuntimeError("boom"))
+    def test_releases_lock_on_error(self, _):
+        from access_manager.tasks.sync_device import SYNC_LOCK_TTL, sync_device_card_group, sync_lock_key
+
+        key = sync_lock_key(str(self.device.id), 1, False)
+        cache.set(key, 1, SYNC_LOCK_TTL)
+
+        with self.assertRaises(RuntimeError):
+            sync_device_card_group(str(self.device.id), ["11 22 33 44"], 1)
+
+        self.assertIsNone(cache.get(key))
+        self.assertEqual(len(self._pending()), 4)
+
+    @patch("access_manager.tasks.sync_device.send_rpc_request")
+    def test_rejection_does_not_stop_the_group(self, mock_send):
+        from access_manager.tasks.sync_device import sync_device_card_group
+
+        self.device.device_profile_id = SendRpcRequestPwdTest.NON_DEFAULT_PROFILE_ID
+        self.device.save(update_fields=["device_profile"])
+        mock_send.side_effect = [{"success": False, "message": "rejected"}, {"success": True}]
+
+        sync_device_card_group(str(self.device.id), ["11 22 33 44", "55 66 77 88"], 1)
+
+        self.assertEqual(mock_send.call_count, 2)
+        self.assertEqual(self._pending(), {"11 22 33 44", "99 88 77 66", "482915"})
 
 
 class ProcessDeviceAllCardsTest(TestCase):
