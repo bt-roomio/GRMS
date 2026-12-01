@@ -1,6 +1,9 @@
+import ipaddress
+
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
+from django.http import HttpResponseNotFound
 from django.shortcuts import redirect
 from django.urls import include, path
 from django_prometheus import exports as prometheus_exports
@@ -10,15 +13,31 @@ from main.metrics import update_device_metrics
 from .yasg import urlpatterns as doc_path
 
 
-def to_front_login(request):
+def to_front_login(_):
     return redirect(f"{settings.FRONTEND_DOMAIN}/auth/login")
 
 
-def to_front_signup(request):
+def to_front_signup(_):
     return redirect(f"{settings.FRONTEND_DOMAIN}/auth/login")
+
+
+def _is_internal_request(request) -> bool:
+    """Prometheus scrapes django:8000 straight over the Docker network. A request through
+    nginx-proxy always carries X-Real-IP / X-Forwarded-For (deploy/nginx/proxy.conf), and its
+    peer address is the proxy's, so the headers, not the address, tell the two apart."""
+    if "x-real-ip" in request.headers or "x-forwarded-for" in request.headers:
+        return False
+    try:
+        address = ipaddress.ip_address(request.META.get("REMOTE_ADDR", ""))
+    except ValueError:
+        return False
+    return address.is_private or address.is_loopback
 
 
 def metrics_view(request):
+    # Metrics name tenants and devices: never serve them outside the internal network.
+    if not _is_internal_request(request):
+        return HttpResponseNotFound()
     update_device_metrics()
     return prometheus_exports.ExportToDjangoView(request)
 

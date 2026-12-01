@@ -26,7 +26,7 @@ urlpatterns = [
     path("me/dashboard/<uuid:pk>/", MyDashboardDetailView.as_view(), name="my-dashboard-detail"),
     # JWT-related views
     path("access-token/", CustomTokenObtainPairView.as_view(), name="access-token"),
-    path("refresh-token/", CustomTokenRefreshView.as_view(), name="refresh-token"),  # Reset password views
+    path("refresh-token/", CustomTokenRefreshView.as_view(), name="refresh-token"),
     path("callback/", callback_provider, name="callback"),
     path("activation-link/<uuid:user_id>/", ActivationLinkView.as_view(), name="activation-link"),
     path("send-link/", SendLinkView.as_view(), name="send-link"),
