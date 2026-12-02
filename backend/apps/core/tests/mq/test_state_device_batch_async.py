@@ -9,6 +9,8 @@ semantics — that is exactly what the bulk_update pk-guard depends on.
 from contextlib import ExitStack
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from django.test import override_settings
+
 from core.management.mq.handlers import state_device_batch_async as sad
 from shuttle.models import AttributeKv
 
@@ -109,3 +111,59 @@ def test_attributekv_instance_from_cache_reports_pk():
     """Guards the assumption the fix relies on: setting id makes .pk non-None on an unsaved instance."""
     attr = AttributeKv(id="a1", entity_id="d1", attribute_key="active", attribute_type=AttributeKv.SERVER_SCOPE)
     assert attr.pk == "a1"
+
+
+def _online_cache(last_activity_ts, status=True):
+    """Device online in cache: active=True with an hours-old timestamp, as on a device that never went offline."""
+    return {
+        "d1": {
+            "active": {"id": "a1", "bool_v": True, "last_update_ts": 1, "tenant_id": "t1", "status": status},
+            "lastActivityTime": {
+                "id": "l1",
+                "long_v": last_activity_ts,
+                "last_update_ts": last_activity_ts,
+                "tenant_id": "t1",
+            },
+        }
+    }
+
+
+@override_settings(DEVICE_ACTIVITY_DEBOUNCE_SEC=10)
+async def test_connect_within_debounce_window_is_skipped():
+    """Recent lastActivityTime → skipped, even though active.last_update_ts is old (the debounce bug)."""
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(sad, "get_mil_sec", return_value=100_000))
+        ns = _patch_io(stack, _online_cache(last_activity_ts=95_000))
+        await sad.sync_state_device_batch_async(
+            [({"id": "gw", "tenant_id": "t1"}, "v1/gateway/connect", {"device": "sub"})]
+        )
+
+    ns.attr_objs.bulk_update.assert_not_called()
+    ns.publish_updates.assert_not_awaited()
+
+
+@override_settings(DEVICE_ACTIVITY_DEBOUNCE_SEC=10)
+async def test_connect_after_debounce_window_updates_last_activity():
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(sad, "get_mil_sec", return_value=100_000))
+        ns = _patch_io(stack, _online_cache(last_activity_ts=80_000))
+        await sad.sync_state_device_batch_async(
+            [({"id": "gw", "tenant_id": "t1"}, "v1/gateway/connect", {"device": "sub"})]
+        )
+
+    updated = ns.attr_objs.bulk_update.call_args[0][0]
+    assert [a.attribute_key for a in updated] == ["lastActivityTime"]
+    assert updated[0].long_v == 100_000
+
+
+@override_settings(DEVICE_ACTIVITY_DEBOUNCE_SEC=10)
+async def test_disconnect_is_never_debounced():
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(sad, "get_mil_sec", return_value=100_000))
+        ns = _patch_io(stack, _online_cache(last_activity_ts=99_000))
+        await sad.sync_state_device_batch_async(
+            [({"id": "gw", "tenant_id": "t1"}, "v1/gateway/disconnect", {"device": "sub"})]
+        )
+
+    updated = ns.attr_objs.bulk_update.call_args[0][0]
+    assert any(a.attribute_key == "active" and a.bool_v is False for a in updated)

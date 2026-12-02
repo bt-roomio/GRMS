@@ -3,6 +3,7 @@ from collections import defaultdict
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.conf import settings
 
 from core.utils.get_time import get_mil_sec
 from main.models import Device
@@ -16,6 +17,25 @@ from shuttle.utils.has_changed_and_update import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def is_activity_debounced(connected, active_attr, last_activity_attr, device_status, ts_now) -> bool:
+    """True when an "online" message changes nothing worth writing: the device is already online
+    everywhere and its lastActivityTime was written within DEVICE_ACTIVITY_DEBOUNCE_SEC.
+
+    The window is measured on lastActivityTime, not on ``active``: ``active`` only moves on an
+    online/offline transition, so for a device that stays online its timestamp is hours old and
+    a debounce keyed on it never fires.
+    """
+    return bool(
+        connected
+        and device_status
+        and active_attr is not None
+        and active_attr.bool_v
+        and last_activity_attr is not None
+        and last_activity_attr.last_update_ts
+        and last_activity_attr.last_update_ts > ts_now - settings.DEVICE_ACTIVITY_DEBOUNCE_SEC * 1000
+    )
 
 
 def _publish_status_batch(devices):
@@ -149,10 +169,13 @@ def update_activity_devices_batch(device_ids: list, connected: bool = True):
         attr_map = attr_map_by_device.get(device_id, {})
         active_attr = attr_map.get("active")
         last_activity_attr = attr_map.get("lastActivityTime")
+        current_device_status = (
+            cached_status_by_device.get(device_id)
+            if from_cache
+            else device_info_by_id.get(str(device_id), {}).get("status", False)
+        )
 
-        if (
-            connected and active_attr and active_attr.bool_v == connected and active_attr.last_update_ts > ts_now - 3000
-        ):  # 3 sec threshold (debounce mechanism)
+        if is_activity_debounced(connected, active_attr, last_activity_attr, current_device_status, ts_now):
             skip_devices.add(device_id)
             continue
 
@@ -166,11 +189,6 @@ def update_activity_devices_batch(device_ids: list, connected: bool = True):
                 to_update.append(active_attr)
                 devices_with_changes.add(device_id)
 
-            current_device_status = (
-                cached_status_by_device.get(device_id)
-                if from_cache
-                else device_info_by_id.get(str(device_id), {}).get("status", False)
-            )
             if current_device_status != connected:
                 device_needs_update = True
         else:

@@ -7,6 +7,7 @@ from asgiref.sync import sync_to_async
 from django.db import close_old_connections
 
 from core.management.mq.devices.get_device import get_sub_device
+from core.management.mq.handlers.state_device import is_activity_debounced
 from core.utils.cache import invalidate_quick_cache
 from core.utils.get_time import get_mil_sec
 from main.models import Device
@@ -164,9 +165,12 @@ async def sync_state_device_batch_async(batch: list[tuple]):
 
         active_attr = attr_map.get("active")
         last_activity_attr = attr_map.get("lastActivityTime")
+        info = device_info_by_id.get(str(device_id))
+        current_device_status = (
+            update_info["cached_device_status"] if from_cache else (info["status"] if info else False)
+        )
 
-        # Debounce check (3 sec threshold)
-        if connected and active_attr and active_attr.bool_v == connected and active_attr.last_update_ts > ts_now - 3000:
+        if is_activity_debounced(connected, active_attr, last_activity_attr, current_device_status, ts_now):
             continue
 
         device_needs_update = False
@@ -179,10 +183,6 @@ async def sync_state_device_batch_async(batch: list[tuple]):
                 active_attr.entity_type = "DEVICE"
                 to_update.append(active_attr)
 
-            info = device_info_by_id.get(str(device_id))
-            current_device_status = (
-                update_info["cached_device_status"] if from_cache else (info["status"] if info else False)
-            )
             if current_device_status != connected:
                 device_needs_update = True
         else:
