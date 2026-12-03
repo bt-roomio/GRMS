@@ -50,6 +50,16 @@ x-worker-depends: &worker-depends
   backend:
     condition: service_healthy
 
+# Worker liveness: the consumer touches /tmp/celery_worker_heartbeat every 10 s while it is
+# connected to the broker (backend/config/celery_liveness.py); older than 60 s means stuck or
+# disconnected. Much cheaper than `celery inspect ping`, which boots Django + Celery on every run.
+x-celery-healthcheck: &celery-healthcheck
+  test: ["CMD-SHELL", "test $$(( $$(date +%s) - $$(stat -c %Y /tmp/celery_worker_heartbeat) )) -lt 60"]
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 60s
+
 x-celery-env: &celery-env
   PROMETHEUS_MULTIPROC_DIR: /prom_mp
   IS_CELERY: "1"
@@ -251,12 +261,7 @@ services:
       - /prom_mp
     labels:
       - autoheal=true
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A config inspect ping -d critical@$$(hostname) -t 10 | grep -q pong"]
-      interval: 30s
-      timeout: 15s
-      retries: 3
-      start_period: 60s
+    healthcheck: *celery-healthcheck
 
   celery-default:
     <<: *django-common
@@ -271,12 +276,7 @@ services:
       - /prom_mp
     labels:
       - autoheal=true
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A config inspect ping -d default@$$(hostname) -t 10 | grep -q pong"]
-      interval: 30s
-      timeout: 15s
-      retries: 3
-      start_period: 60s
+    healthcheck: *celery-healthcheck
 
   celery-realtime:
     <<: *django-common
@@ -291,12 +291,7 @@ services:
       - /prom_mp
     labels:
       - autoheal=true
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A config inspect ping -d realtime@$$(hostname) -t 10 | grep -q pong"]
-      interval: 30s
-      timeout: 15s
-      retries: 3
-      start_period: 60s
+    healthcheck: *celery-healthcheck
 
   celery-low:
     <<: *django-common
@@ -319,12 +314,7 @@ services:
       - /prom_mp
     labels:
       - autoheal=true
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A config inspect ping -d low@$$(hostname) -t 10 | grep -q pong"]
-      interval: 30s
-      timeout: 15s
-      retries: 3
-      start_period: 60s
+    healthcheck: *celery-healthcheck
 
   celery-beat:
     <<: *django-common
