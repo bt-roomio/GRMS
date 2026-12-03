@@ -3,6 +3,8 @@ import os
 from celery import Celery
 from kombu import Queue
 
+from config.celery_liveness import LivenessProbe
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 app = Celery("config")
@@ -10,6 +12,8 @@ app = Celery("config")
 
 app.config_from_object("django.conf:settings", namespace="CELERY")
 app.autodiscover_tasks()
+# Heartbeat file for the workers' Docker healthcheck (see config.celery_liveness).
+app.steps["consumer"].add(LivenessProbe)
 
 
 # Logging setup for workers/beat (setup_logging receiver) lives in

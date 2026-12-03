@@ -60,8 +60,12 @@ def _add_telemetry(key: str, value: float, device_id: str = DEVICE_ID):
     )
 
 
+def _start_ts() -> str:
+    return (timezone.now() - timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")
+
+
 def _subscribe_message(request_id: str, device_id: str = DEVICE_ID, **query_params) -> dict:
-    start_ts = (timezone.now() - timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")
+    start_ts = _start_ts()
     return {
         "stream": "ts_kv_history",
         "payload": {
@@ -194,9 +198,11 @@ class TestTsKvHistoryLive:
             await comm.disconnect()
 
     async def test_stale_cached_chart_is_sent_then_refreshed(self, ws_connect, karina_token):
+        # start_ts is part of the cache key: both subscriptions must ask for the same second.
+        start_ts = _start_ts()
         comm = await ws_connect(karina_token)
         try:
-            await comm.send_json_to(_subscribe_message("stale1"))
+            await comm.send_json_to(_subscribe_message("stale1", start_ts=start_ts))
             first = (await comm.receive_json_from())["payload"]
             await comm.send_json_to(
                 {"stream": "ts_kv_history", "payload": {"action": "list_unsubscribe", "request_id": "stale1"}}
@@ -206,7 +212,7 @@ class TestTsKvHistoryLive:
             # The signal marks the device on commit, which the test transaction never reaches.
             await database_sync_to_async(mark_devices_updated)([DEVICE_ID])
 
-            await comm.send_json_to(_subscribe_message("stale2"))
+            await comm.send_json_to(_subscribe_message("stale2", start_ts=start_ts))
             cached = (await comm.receive_json_from())["payload"]
             assert cached["data"] == first["data"]
             fresh = (await comm.receive_json_from(timeout=5))["payload"]
