@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from unittest.mock import patch
 
 from django.urls import reverse
@@ -43,8 +44,8 @@ class ShuttleAttributesApiTests(BaseTestCase):
         self.assertIn("mac_address", body["data"])
         self.assertEqual(body["data"]["ip_address"][0][1], "192.168.10.5")
         self.assertEqual(body["data"]["mac_address"][0][1], "00-1B-63-84-45-E7")
-        self.assertIsInstance(body["data"]["ip_address"][0][0], int)
-        self.assertIsInstance(body["latestValues"]["ip_address"], int)
+        self.assertIsInstance(body["data"]["ip_address"][0][0], datetime)
+        self.assertIsInstance(body["latestValues"]["ip_address"], datetime)
 
     def test_get_attributes_latest_telemetry(self):
         url = reverse(
@@ -58,7 +59,7 @@ class ShuttleAttributesApiTests(BaseTestCase):
         self.assertIn("humidity", body["data"])
         self.assertNotIn("temperature", body["data"])
         self.assertEqual(body["data"]["humidity"][0][1], 9999)
-        self.assertIsInstance(body["latestValues"]["humidity"], int)
+        self.assertIsInstance(body["latestValues"]["humidity"], datetime)
 
     @patch("shuttle.views.attributes.send_to_rabbitmq")
     @patch("shuttle.views.attributes.connect_to_rabbitmq")
