@@ -1,4 +1,5 @@
-from typing import ClassVar, cast
+from typing import ClassVar, Optional, cast
+from uuid import UUID
 
 from django.contrib.auth.models import Permission
 from django.db import models
@@ -38,6 +39,8 @@ class Role(BaseModel):
     )
 
     objects: ClassVar[RoleQuerySet] = cast(RoleQuerySet, RoleQuerySet.as_manager())
+
+    tenant_id: Optional[UUID]
 
     def __str__(self):
         return self.name

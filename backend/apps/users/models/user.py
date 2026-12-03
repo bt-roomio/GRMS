@@ -1,5 +1,5 @@
-import uuid
-from typing import ClassVar
+from typing import ClassVar, Optional
+from uuid import UUID
 
 from django.contrib.auth.models import AbstractUser
 from django.db import models
@@ -65,8 +65,8 @@ class User(UUIDPrimaryKeyMixin, AbstractUser):
 
     objects: ClassVar[UsersManager] = UsersManager()
 
-    tenant_id: uuid.UUID | None
-    tenant_group_id: uuid.UUID | None
+    tenant_id: Optional[UUID]
+    tenant_group_id: Optional[UUID]
 
     @property
     def is_chain_admin(self) -> bool:
