@@ -20,6 +20,13 @@ add_header X-Content-Type-Options  nosniff                          always;
 add_header X-Frame-Options         DENY                             always;
 add_header Referrer-Policy         strict-origin-when-cross-origin  always;
 
+# Prometheus metrics name tenants and devices. Prometheus scrapes django:8000 over
+# the Docker network, so the endpoint is never needed from outside. Django refuses
+# proxied requests too (config/urls.py); this keeps them from reaching it at all.
+location = /metrics {
+    return 404;
+}
+
 # Static and media (served directly by nginx-proxy, bypassing Django)
 location /static/ {
     alias      /app/static/;
