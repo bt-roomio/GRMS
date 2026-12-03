@@ -8,7 +8,7 @@ from main.models.dashboard import Dashboard, WidgetType
 from main.models.device import Device, DeviceCredentials, DeviceProfile
 from main.models.guest import Guest
 from main.models.public_space import DevicePublicSpaces, PublicSpace, RoomTypePublicSpaces
-from main.models.room import Room, RoomHistory, RoomType
+from main.models.room import Room, RoomType
 from main.models.settings import AdminSettings, GlobalSettingsTemplate
 from main.models.tenant import Tenant, TenantGroup, TenantProfile
 
@@ -23,7 +23,6 @@ __all__ = [
     "Guest",
     "PublicSpace",
     "Room",
-    "RoomHistory",
     "RoomType",
     "RoomTypePublicSpaces",
     "Tenant",

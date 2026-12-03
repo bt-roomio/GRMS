@@ -112,7 +112,7 @@ def _update_guest_in_place(guest, payload):
 
     Most datachange traffic does not move anyone. Routing that through
     `handle_guest_move()` would treat one room row as both old and new and save it
-    twice, re-running `full_clean()`, the RoomHistory lookup and the whole Room
+    twice, re-running `full_clean()` and the whole Room
     `post_save` chain (WS broadcast, device status push over RabbitMQ) — and re-dispatch
     cards for a device set that did not change.
     """

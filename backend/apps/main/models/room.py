@@ -10,16 +10,11 @@ from rest_framework.exceptions import ValidationError
 from core.models import BaseModel, FullCleanOnSaveMixin, UpdateByModel
 from main.querysets.guest import GuestQuerySet
 from main.querysets.room import RoomQuerySet
-from main.querysets.room_history import RoomHistoryQuerySet
 from main.querysets.room_type import RoomTypeQuerySet
 from main.utils.default_state import default_state
 
 
 class Room(FullCleanOnSaveMixin, UpdateByModel, BaseModel):
-    """
-    If change Room model, don't forget about RoomHistory model.
-    """
-
     Available = 0
     CheckedIn = 1
     Occupied = 2
@@ -57,7 +52,11 @@ class Room(FullCleanOnSaveMixin, UpdateByModel, BaseModel):
     pan_id = models.CharField(max_length=255, null=True, blank=True)
     building = models.CharField(max_length=255, null=True, blank=True)
     door_lock_device = models.OneToOneField(
-        "main.Device", SET_NULL, null=True, blank=True, related_name="as_door_lock_room"
+        "main.Device",
+        SET_NULL,
+        null=True,
+        blank=True,
+        related_name="as_door_lock_room",
     )
     type = models.ForeignKey("main.RoomType", CASCADE, null=True, blank=True)
     suite = models.ForeignKey("self", CASCADE, null=True, blank=True)
@@ -78,42 +77,6 @@ class Room(FullCleanOnSaveMixin, UpdateByModel, BaseModel):
         if self.state is not None and self.Available in self.state and self.CheckedIn in self.state:
             raise ValidationError({"state": "The state field cannot contain both Available and CheckedIn."})
 
-    def save(self, *args, **kwargs):
-        # full_clean() runs in FullCleanOnSaveMixin.save() before the row is written.
-        super().save(*args, **kwargs)
-        self._sync_room_history()
-
-    _HISTORY_TRACKED_FIELDS = ("number", "floor", "block", "active", "state", "status")
-
-    def _history_snapshot(self) -> dict:
-        """Field values for the next RoomHistory row."""
-        return {
-            "number": self.number,
-            "floor": self.floor,
-            "block": self.block,
-            "active": self.active,
-            "state": self.state,
-            "status": self.status,
-            "tenant": self.tenant,
-            "public_area_id": self.public_area_id,
-            "pan_id": self.pan_id,
-            "building": self.building,
-            "door_lock_device": self.door_lock_device,
-            "room_type": self.type,
-            "suite": self.suite,
-            "updated_by": self.updated_by,
-            "room_id": str(self.pk),
-        }
-
-    def _sync_room_history(self):
-        """Add a history row on the first save or when a tracked field has changed."""
-        last = RoomHistory.objects.filter(room_id=self.pk).order_by("created_at").last()
-        if last is not None and not any(
-            getattr(last, field) != getattr(self, field) for field in self._HISTORY_TRACKED_FIELDS
-        ):
-            return
-        RoomHistory.objects.create(**self._history_snapshot())
-
     class Meta:
         db_table = "main_room"
         ordering = ("id",)
@@ -124,38 +87,7 @@ class Room(FullCleanOnSaveMixin, UpdateByModel, BaseModel):
         ]
         permissions: ClassVar = [
             ("add_roomfromconf", "Can add room from conf"),
-            ("view_roomstatus", "Can view room status"),
         ]
-
-
-class RoomHistory(UpdateByModel, BaseModel):
-    number = models.CharField(max_length=100)
-    floor = models.CharField(max_length=255)
-    block = models.CharField(max_length=255)
-    active = models.BooleanField(default=True)
-    state = ArrayField(models.PositiveSmallIntegerField(choices=Room.STATE), default=list)
-    public_area_id = models.IntegerField(null=True, blank=True)
-    pan_id = models.CharField(max_length=255, null=True, blank=True)
-    building = models.CharField(max_length=255, null=True, blank=True)
-    door_lock_device = models.ForeignKey(
-        "main.Device", SET_NULL, null=True, blank=True, related_name="as_door_lock_device_history"
-    )
-    room_type = models.ForeignKey("main.RoomType", CASCADE, null=True, blank=True)
-    suite = models.ForeignKey("main.Room", CASCADE, "+", null=True, blank=True)
-    tenant = models.ForeignKey("main.Tenant", CASCADE)
-    status = models.CharField(max_length=255, choices=Room.STATUS, default=Room.OFF)
-    room = models.ForeignKey("main.Room", CASCADE)
-    additional_info = models.JSONField(null=True, blank=True)
-
-    objects: ClassVar[RoomHistoryQuerySet] = cast(RoomHistoryQuerySet, RoomHistoryQuerySet.as_manager())
-
-    def __str__(self):
-        return str(self.number)
-
-    class Meta:
-        db_table = "main_room_history"
-        ordering = ("id",)
-        default_related_name = "room_history"
 
 
 class RoomType(BaseModel):

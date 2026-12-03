@@ -244,25 +244,6 @@ class RoomQuerySet(BaseQuerySet):
 
         return query
 
-    def statuses(self, tenant):
-        from main.models import Room
-
-        query = self.filter(active=True, tenant=tenant)
-
-        rooms_states = (
-            query.annotate(state_element=Func("state", function="unnest"))
-            .values("state_element")
-            .annotate(count=Count("id"))
-            .order_by("state_element")
-        )
-
-        result = []
-        for s in rooms_states:
-            data = {"status": Room.STATE[s["state_element"]][1], "today": s["count"]}
-            result.append(data)
-
-        return result
-
     def guest_checkout(self, room_id, user=None):
         from main.models import Guest, Room
         from main.utils.access_context import get_guest_access_context

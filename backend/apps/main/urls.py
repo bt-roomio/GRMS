@@ -24,7 +24,6 @@ from main.views.public_space import PublicSpaceDetailView, PublicSpaceListView
 from main.views.room import RoomDetailView, RoomListView
 from main.views.room_from_conf import RoomFromConfListView
 from main.views.room_from_file import RoomExportView, RoomFromFileListView
-from main.views.room_status import RoomHistoryStatusView
 from main.views.room_type import RoomTypeDetailView, RoomTypeListView
 from main.views.tenant import TenantListView
 from main.views.webrtc import WebrtcAgentStatus, WebrtcBroker
@@ -70,7 +69,6 @@ urlpatterns = [
     path("guest/<uuid:pk>/", GuestDetailView.as_view(), name="guest-detail"),
     path("guest/move/room/", GuestMoveRoomListView.as_view(), name="guest-move-room-list"),
     path("checkout/", GuestCheckoutView.as_view(), name="guest-checkout-detail"),
-    path("room-status/", RoomHistoryStatusView.as_view(), name="room-status-list"),
     path("blocks-floors/", BlockFloorsView.as_view(), name="block-floors-list"),
     path("devices-from-configuration/", DeviceFromConfListView.as_view(), name="device-from-conf-list"),
     path("devices-from-configuration/knx/", KnxDeviceFromConfListView.as_view(), name="knx-device-from-conf-list"),

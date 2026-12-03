@@ -13,7 +13,6 @@ Real-time WebSocket integration for syncing reservations from Mews PMS to GRMS.
 
 ### 1. Models (`models.py`)
 - `MewsConfiguration`: Stores Mews credentials per tenant
-- `MewsReservationMapping`: Maps Mews reservation IDs to GRMS RoomHistory
 
 ### 2. API Client (`client.py`)
 - Simple REST API client for Mews Connector API v1
@@ -27,7 +26,7 @@ Real-time WebSocket integration for syncing reservations from Mews PMS to GRMS.
 ### 4. Event Handlers (`handlers.py`)
 - Processes reservation events (Created, Updated, Cancelled, Checked In, Checked Out)
 - Fetches full details from API
-- Creates/updates GRMS models (Customer, Guest, RoomHistory)
+- Creates/updates GRMS models (Customer, Guest)
 
 ### 5. Management Command (`management/commands/mews_websocket.py`)
 - Long-running process, runs as the `mews-websocket` Docker service
@@ -58,7 +57,7 @@ In Django Admin, create a `MewsConfiguration` for your tenant:
 
 ### 3. Start WebSocket Listener
 
-The WebSocket listener runs automatically via supervisord:
+The WebSocket listener runs automatically as the `mews-websocket` Docker service:
 
 ```bash
 # Manually test the command
@@ -68,13 +67,13 @@ The WebSocket listener runs automatically via supervisord:
 ./manage.py mews_websocket --tenant-id=<tenant-uuid>
 ```
 
-### 4. Supervisord Integration
+### 4. Docker Service
 
-The `mews_websocket` process is already configured in `supervisord.conf` and will start automatically with other services.
+The `mews-websocket` service is defined in `deploy/docker-compose.yml` and starts with the other services.
 
-View logs:
+View logs (from `deploy/`):
 ```bash
-tail -f /var/log/supervisor/mews_websocket-stdout.log
+make logs s=mews-websocket
 ```
 
 ## How It Works
@@ -99,11 +98,8 @@ tail -f /var/log/supervisor/mews_websocket-stdout.log
    - Updates GRMS models
 
 4. **GRMS Sync**:
-   - **Created**: Creates Customer, Guest, and RoomHistory
-   - **Updated**: Updates RoomHistory dates/room assignment
-   - **Cancelled**: Marks RoomHistory as cancelled
-   - **Checked In**: Sets RoomHistory status to active
-   - **Checked Out**: Sets RoomHistory status to completed
+   - Each guest of the reservation is published to the `pmsMessages` RabbitMQ queue as a standardized PMS message
+   - `pms-handler` consumes it and checks the Guest in, out or moves them to another room
 
 ## Event Types
 
@@ -187,7 +183,7 @@ Currently, room mapping is not implemented. Mews resource IDs are not automatica
 **Solutions**:
 - Check credentials in MewsConfiguration
 - Verify `is_active` and `auto_sync` are True
-- Check logs: `/var/log/supervisor/mews_websocket-stdout.log`
+- Check logs: `make logs s=mews-websocket` (from `deploy/`)
 - Test environment: Use `demo` first before `production`
 
 ### No Events Received
@@ -204,9 +200,8 @@ Currently, room mapping is not implemented. Mews resource IDs are not automatica
 **Problem**: Same reservation created multiple times
 
 **Solutions**:
-- Check `MewsReservationMapping` table for existing mappings
-- Ensure `mews_reservation_id` is unique
-- Handler should check for existing mapping before creating
+- GRMS does not store Mews reservations: each event is published to `pmsMessages` as a PMS message
+- Find the reservation id in the `mews-websocket` and `pms-handler` logs to see how many messages were sent and how they were applied
 
 ## API Documentation
 

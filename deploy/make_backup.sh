@@ -24,7 +24,6 @@ DB_PASSWORD="$(get_env POSTGRES_PASSWORD)"
 
 # Tables to exclude data from (schema only):
 EXCLUDE_DATA_TABLES=(
-  main_room_history
 #  shuttle_ts_kv
 )
 
@@ -37,7 +36,8 @@ TS="$(date +%Y-%m-%d_%H_%M_%S)"
 DUMP_PATH="${BACKUP_DIR}/grms_${TS}.backup"
 
 EXCLUDE_ARGS=()
-for tbl in "${EXCLUDE_DATA_TABLES[@]}"; do
+# `${arr[@]+"${arr[@]}"}` keeps `set -u` happy on an empty array in bash < 4.4
+for tbl in ${EXCLUDE_DATA_TABLES[@]+"${EXCLUDE_DATA_TABLES[@]}"}; do
   EXCLUDE_ARGS+=(--exclude-table-data="${tbl}")
   # TimescaleDB stores hypertable data in internal chunks; exclude those too
   while IFS= read -r chunk; do
@@ -52,6 +52,6 @@ done
 
 echo "[INFO] Dumping '${DB_NAME}' from container '${CONTAINER}' -> ${DUMP_PATH}"
 docker exec -e PGPASSWORD="${DB_PASSWORD}" "${CONTAINER}" \
-  pg_dump -U "${DB_USER}" -Fc "${EXCLUDE_ARGS[@]}" "${DB_NAME}" >"${DUMP_PATH}"
+  pg_dump -U "${DB_USER}" -Fc ${EXCLUDE_ARGS[@]+"${EXCLUDE_ARGS[@]}"} "${DB_NAME}" >"${DUMP_PATH}"
 
 echo "[OK] Done: ${DUMP_PATH}"
