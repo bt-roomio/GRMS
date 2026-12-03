@@ -15,17 +15,13 @@ from shuttle.models import Relation
 
 
 class Device(FullCleanOnSaveMixin, BaseModel):
-    id: UUID
     name = models.CharField(max_length=255)
     type = models.CharField(max_length=255)
     tenant = models.ForeignKey("main.Tenant", CASCADE)
-    tenant_id: UUID
     is_active = models.BooleanField(default=True)
-    device_profile_id: UUID
     device_profile = models.ForeignKey("main.DeviceProfile", CASCADE, "devices")
     status = models.BooleanField(default=False)
     room = models.ForeignKey("main.Room", SET_NULL, "devices", null=True, blank=True)
-    room_id: UUID
     label = models.CharField(max_length=255, null=True, blank=True)
     additional_info = models.JSONField(null=True, blank=True)
     device_data = models.JSONField(null=True, blank=True)
@@ -35,6 +31,11 @@ class Device(FullCleanOnSaveMixin, BaseModel):
     relations: Manager["Relation"]
 
     objects: ClassVar[DeviceQuerySet] = cast(DeviceQuerySet, DeviceQuerySet.as_manager())
+
+    id: UUID
+    tenant_id: UUID
+    device_profile_id: UUID
+    room_id: UUID | None
 
     def __str__(self):
         return str(self.name)
