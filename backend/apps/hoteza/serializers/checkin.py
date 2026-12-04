@@ -212,6 +212,8 @@ class CheckInSerializer(serializers.Serializer):
                     activate_guest_card(
                         [pin_to_card_number(pin)], device, instance, is_pwd=True, source=Guest.SOURCE.HOTEZA
                     )
-                    need_sync(pin, device, 1, reason=response.get("message"), source=Guest.SOURCE.HOTEZA)
+                    need_sync(
+                        [pin_to_card_number(pin)], device, 1, reason=response.get("message"), source=Guest.SOURCE.HOTEZA
+                    )
 
         return instance
