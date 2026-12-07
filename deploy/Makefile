@@ -52,7 +52,7 @@ PS_FORMAT = table {{.Image}}\t{{.Service}}\t{{.Status}}\t{{.Ports}}
         down down-v down-infra down-app down-iot down-front down-proxy down-nodered \
         restart logs shell ps deploy deploy-backend deploy-frontend \
         down down-v restart logs shell ps deploy deploy-backend deploy-frontend \
-        migrate collectstatic \
+        migrate collectstatic init-volumes \
         nodered-up-all nodered-down-all nodered-pull-all nodered-restart-all nodered-ps-all
 
 # --- Help ---
@@ -87,6 +87,9 @@ help:
 	@echo "    make logs s=backend        Service logs (Ctrl+C to exit)"
 	@echo "    make shell s=backend       Bash into the container"
 	@echo "    make ps                    Status of all containers"
+	@echo ""
+	@echo "  Volumes:"
+	@echo "    make init-volumes          Create the external Postgres/RabbitMQ volumes (fresh host only, see UPGRADE.md)"
 	@echo ""
 	@echo "  Django:"
 	@echo "    make migrate               Run migrations"
@@ -181,6 +184,29 @@ endif
 
 ps:
 	$(COMPOSE) ps --format "$(PS_FORMAT)"
+
+# --- Volumes ---
+
+# Postgres and RabbitMQ volumes are external (docker-compose.yml): on a host that still has the
+# PostgreSQL 16 / RabbitMQ 3.13 volumes, `up` must fail rather than start empty services.
+# Run this only on a fresh host; an existing one is migrated by the scripts in UPGRADE.md.
+PG_VOLUME     = grms_pg18_data
+RABBIT_VOLUME = grms_rabbitmq4_data
+
+init-volumes:
+	@if docker volume inspect $(PG_VOLUME) $(RABBIT_VOLUME) >/dev/null 2>&1; then \
+	  echo "$(PG_VOLUME), $(RABBIT_VOLUME): exist"; exit 0; \
+	fi; \
+	old=$$(docker volume ls -q | grep -E '_(pg_data|rabbitmq_data)$$' || true); \
+	if [ -n "$$old" ] && [ "$(FORCE)" != "1" ]; then \
+	  echo "Old data volumes found: $$old"; \
+	  echo "Migrate them with the scripts in UPGRADE.md instead (FORCE=1 to create empty volumes anyway)."; \
+	  exit 1; \
+	fi
+	@for v in $(PG_VOLUME) $(RABBIT_VOLUME); do \
+	  if docker volume inspect $$v >/dev/null 2>&1; then echo "$$v: exists"; \
+	  else docker volume create $$v >/dev/null && echo "$$v: created"; fi; \
+	done
 
 # --- Django ---
 

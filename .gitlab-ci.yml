@@ -12,9 +12,9 @@ test:
   image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
   interruptible: true
   services:
-    - name: timescale/timescaledb:2.21.0-pg16
+    - name: timescale/timescaledb:2.32.2-pg18
       alias: postgres
-    - name: redis:7-alpine
+    - name: redis:8.12.1-alpine
       alias: redis
   variables:
     POSTGRES_USER: postgres

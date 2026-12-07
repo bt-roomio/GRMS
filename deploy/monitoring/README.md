@@ -1,118 +1,118 @@
-# Стек мониторинга GRMS
+# GRMS monitoring stack
 
-Observability-стек на базе Prometheus + Grafana с алертами в Telegram и сбором логов всех контейнеров в Loki.
+An observability stack built on Prometheus + Grafana, with alerts to Telegram and the logs of every container collected in Loki.
 
-## Сервисы
+## Services
 
-| Сервис            | Образ                            | Порт | Описание                                       |
-| ----------------- | -------------------------------- | ---- | ---------------------------------------------- |
-| **prometheus**    | `prom/prometheus:v2.53.0`        | 9090 | Сбор и хранение метрик (retention 30 дней)     |
-| **grafana**       | `grafana/grafana:12.4.14`        | 3000 | Дашборды и визуализация                        |
-| **alertmanager**  | `prom/alertmanager:v0.27.0`      | 9093 | Маршрутизация алертов → Telegram               |
-| **node-exporter** | `prom/node-exporter:v1.8.2`      | 9100 | Системные метрики хоста                        |
-| **blackbox**      | `prom/blackbox-exporter:v0.25.0` | 9115 | HTTP/HTTPS проверки доступности                |
-| **loki**          | `grafana/loki:3.7.9`             | 3100 | Хранение логов контейнеров (retention 14 дней) |
-| **alloy**         | `grafana/alloy:v1.21.3`          | —    | Читает логи всех контейнеров хоста → Loki      |
+| Service           | Image                            | Port | Description                                     |
+| ----------------- | -------------------------------- | ---- | ----------------------------------------------- |
+| **prometheus**    | `prom/prometheus:v3.13.5`        | 9090 | Collects and stores metrics (30-day retention)  |
+| **grafana**       | `grafana/grafana:13.3.2`         | 3000 | Dashboards and visualization                    |
+| **alertmanager**  | `prom/alertmanager:v0.35.1`      | 9093 | Alert routing → Telegram                        |
+| **node-exporter** | `prom/node-exporter:v1.13.1`     | 9100 | Host system metrics                             |
+| **blackbox**      | `prom/blackbox-exporter:v0.30.0` | 9115 | HTTP/HTTPS availability probes                  |
+| **loki**          | `grafana/loki:3.7.11`            | 3100 | Stores container logs (14-day retention)        |
+| **alloy**         | `grafana/alloy:v1.22.0`          | —    | Reads the logs of every container on the host → Loki |
 
-Все сервисы работают в общей сети `roomio_net` (внешняя, создаётся основным `docker-compose.yml`).
+All services run on the shared `roomio_net` network (external, created by the main `docker-compose.yml`).
 
-## Быстрый старт
+## Quick start
 
 ```bash
-# Из директории deploy/monitoring/
+# From deploy/monitoring/
 
-# 1. Создать .env и targets/blackbox-https.yml из примеров
+# 1. Create .env and targets/blackbox-https.yml from the examples
 make init
-# Заполнить значения в .env (см. раздел «Переменные окружения»)
-# Добавить свои домены в targets/blackbox-https.yml
+# Fill in the values in .env (see "Environment variables")
+# Add your domains to targets/blackbox-https.yml
 
-# 2. Запустить стек
+# 2. Start the stack
 make up
 ```
 
-## Переменные окружения (`.env`)
+## Environment variables (`.env`)
 
-| Переменная               | Описание                                             |
-| ------------------------ | ---------------------------------------------------- |
-| `GRAFANA_VIRTUAL_HOST`   | Домен Grafana (`grafana.domain.com`)                 |
-| `GRAFANA_ADMIN_PASSWORD` | Пароль администратора Grafana                        |
-| `TELEGRAM_BOT_TOKEN`     | Токен Telegram-бота для алертов                      |
-| `TELEGRAM_CHAT_ID`       | ID чата/канала для получения алертов                 |
-| `LETSENCRYPT_EMAIL`      | Email для Let's Encrypt (SSL-сертификаты)            |
-| `LOKI_RETENTION_PERIOD`  | Сколько хранить логи (по умолчанию `336h` = 14 дней) |
+| Variable                 | Description                                           |
+| ------------------------ | ----------------------------------------------------- |
+| `GRAFANA_VIRTUAL_HOST`   | Grafana domain (`grafana.domain.com`)                 |
+| `GRAFANA_ADMIN_PASSWORD` | Grafana admin password                                |
+| `TELEGRAM_BOT_TOKEN`     | Telegram bot token for alerts                         |
+| `TELEGRAM_CHAT_ID`       | ID of the chat/channel that receives alerts           |
+| `LETSENCRYPT_EMAIL`      | Email for Let's Encrypt (SSL certificates)            |
+| `LOKI_RETENTION_PERIOD`  | How long to keep logs (default `336h` = 14 days)      |
 
-> `.env` **не коммитить** в git.
+> **Never commit** `.env` to git.
 
-## Источники метрик (scrape)
+## Metric sources (scrape)
 
-| Job              | Цель                                     | Интервал |
+| Job              | Target                                   | Interval |
 | ---------------- | ---------------------------------------- | -------- |
-| `prometheus`     | `prometheus:9090`                        | 30 с     |
-| `node-exporter`  | `node-exporter:9100`                     | 30 с     |
-| `django`         | `django:8000`                            | 30 с     |
-| `rabbitmq`       | `rabbitmq:15692`                         | 30 с     |
-| `blackbox-login` | `django:8000/api/v1/users/access-token/` | 60 с     |
-| `blackbox-https` | из `targets/blackbox-https.yml`          | 30 с     |
+| `prometheus`     | `prometheus:9090`                        | 30 s     |
+| `node-exporter`  | `node-exporter:9100`                     | 30 s     |
+| `django`         | `django:8000`                            | 30 s     |
+| `rabbitmq`       | `rabbitmq:15692`                         | 30 s     |
+| `blackbox-login` | `django:8000/api/v1/users/access-token/` | 60 s     |
+| `blackbox-https` | from `targets/blackbox-https.yml`        | 30 s     |
 
-Django-метрики фильтруются через `metric_relabel_configs` — сохраняются только `offline_gateway_*`, `django_*`, `python_*`, `mq_*`, `up`.
+Django metrics are filtered with `metric_relabel_configs`: only `offline_gateway_*`, `django_*`, `python_*`, `mq_*` and `up` are kept.
 
-## Алерты
+## Alerts
 
-Правила находятся в `rules/`. Все алерты доставляются в Telegram через Alertmanager.
+The rules live in `rules/`. Every alert is delivered to Telegram through Alertmanager.
 
-| Файл                | Алерт                         | Условие                                             |
+| File                | Alert                         | Condition                                           |
 | ------------------- | ----------------------------- | --------------------------------------------------- |
-| `backend.yml`       | `TenantGatewaysOffline`       | `offline_gateway_devices_total > 0` в течение 2 мин |
-| `node-exporter.yml` | `HostHighCpuLoad`             | CPU > 80% в течение 10 мин                          |
-|                     | `HostOutOfMemory`             | Свободная память < 10% в течение 5 мин              |
-|                     | `HostOutOfDiskSpace`          | Свободное место на диске < 10% в течение 5 мин      |
-|                     | `HostDiskWillFillIn24Hours`   | Диск заполнится за 24 ч (по тренду за 6 ч)          |
-| `services.yml`      | `ServiceDown`                 | `up == 0` в течение 2 мин                           |
-| `login.yml`         | `LoginEndpointDown`           | POST /api/v1/users/access-token/ падает 2 мин       |
-| `rabbitmq.yml`      | `RabbitmqQueueBacklog`        | Очередь > 1000 готовых сообщений за 5 мин           |
-|                     | `RabbitmqHighUnackedMessages` | > 1000 неподтверждённых сообщений за 5 мин          |
-| `ssl_expiry.yml`    | `TLSCertExpiringSoon`         | SSL-сертификат истекает менее чем через 30 дней     |
+| `backend.yml`       | `TenantGatewaysOffline`       | `offline_gateway_devices_total > 0` for 2 min       |
+| `node-exporter.yml` | `HostHighCpuLoad`             | CPU > 80% for 10 min                                |
+|                     | `HostOutOfMemory`             | Free memory < 10% for 5 min                         |
+|                     | `HostOutOfDiskSpace`          | Free disk space < 10% for 5 min                     |
+|                     | `HostDiskWillFillIn24Hours`   | Disk fills up within 24 h (6 h trend)               |
+| `services.yml`      | `ServiceDown`                 | `up == 0` for 2 min                                 |
+| `login.yml`         | `LoginEndpointDown`           | POST /api/v1/users/access-token/ fails for 2 min    |
+| `rabbitmq.yml`      | `RabbitmqQueueBacklog`        | Queue > 1000 ready messages for 5 min               |
+|                     | `RabbitmqHighUnackedMessages` | > 1000 unacknowledged messages for 5 min            |
+| `ssl_expiry.yml`    | `TLSCertExpiringSoon`         | SSL certificate expires in less than 30 days        |
 
-## Структура файлов
+## File layout
 
 ```
 monitoring/
-├── docker-compose.yml          # Определение сервисов
-├── prometheus.yml              # Конфигурация Prometheus (scrape + alerting)
-├── env.example                # Шаблон переменных окружения
+├── docker-compose.yml          # Service definitions
+├── prometheus.yml              # Prometheus config (scrape + alerting)
+├── env.example                 # Environment variable template
 │
-├── rules/                      # Правила алертов Prometheus
-│   ├── backend.yml             # Алерты по IoT-устройствам (gateway offline)
-│   ├── node-exporter.yml       # Системные алерты (CPU, RAM, диск)
-│   ├── services.yml            # Доступность сервисов (up/down)
-│   ├── login.yml               # Проверка эндпоинта авторизации
-│   ├── rabbitmq.yml            # Алерты очередей RabbitMQ
-│   └── ssl_expiry.yml          # Истечение SSL-сертификатов
+├── rules/                      # Prometheus alert rules
+│   ├── backend.yml             # IoT device alerts (gateway offline)
+│   ├── node-exporter.yml       # System alerts (CPU, RAM, disk)
+│   ├── services.yml            # Service availability (up/down)
+│   ├── login.yml               # Login endpoint check
+│   ├── rabbitmq.yml            # RabbitMQ queue alerts
+│   └── ssl_expiry.yml          # SSL certificate expiry
 │
 ├── targets/
-│   ├── blackbox-https.example.yml  # Шаблон списка HTTPS-доменов
-│   └── blackbox-https.yml          # Рабочий список доменов (gitignored)
+│   ├── blackbox-https.example.yml  # Template for the HTTPS domain list
+│   └── blackbox-https.yml          # Live domain list (gitignored)
 │
 ├── alertmanager/
-│   └── alertmanager.yml        # Маршрутизация и шаблон Telegram-сообщений
+│   └── alertmanager.yml        # Routing and the Telegram message template
 │
 ├── blackbox/
-│   └── blackbox.yml            # Модули проверок (https_2xx, https_relaxed, login_post)
+│   └── blackbox.yml            # Probe modules (https_2xx, https_relaxed, login_post)
 │
 ├── loki/
-│   └── config.yml              # Хранилище логов (filesystem, retention)
+│   └── config.yml              # Log storage (filesystem, retention)
 │
 ├── alloy/
-│   └── config.alloy            # Сбор логов контейнеров через Docker API → Loki
+│   └── config.alloy            # Collects container logs through the Docker API → Loki
 │
 └── grafana/
-    ├── dashboards/             # JSON-дашборды (django, node_exporter, rabbitmq)
-    └── provisioning/           # Автоматическая провизия datasources и дашбордов
+    ├── dashboards/             # JSON dashboards (django, node_exporter, rabbitmq)
+    └── provisioning/           # Automatic provisioning of datasources and dashboards
 ```
 
-## Добавление HTTPS-доменов для мониторинга
+## Adding HTTPS domains to monitor
 
-Файл `targets/blackbox-https.yml` gitignored. Prometheus перечитывает его каждые **5 минут** без рестарта.
+`targets/blackbox-https.yml` is gitignored. Prometheus re-reads it every **5 minutes** without a restart.
 
 ```yaml
 # targets/blackbox-https.yml
@@ -121,54 +121,57 @@ monitoring/
     - https://your-domain.com
 ```
 
-## Перезагрузка конфигурации Prometheus без рестарта
+## Reloading the Prometheus config without a restart
 
 ```bash
 make reload
-# или напрямую:
+# or directly:
 # curl -X POST http://localhost:9090/-/reload
 ```
 
 ## Grafana
 
-Grafana доступна по адресу `https://$GRAFANA_VIRTUAL_HOST`. Дашборды и datasource провизируются автоматически из `grafana/provisioning/` при старте.
+Grafana is served at `https://$GRAFANA_VIRTUAL_HOST`. Dashboards and datasources are provisioned automatically from `grafana/provisioning/` on startup.
 
-Встроенные дашборды: **Django**, **Node Exporter**, **RabbitMQ**.
+Built-in dashboards: **Django**, **Node Exporter**, **RabbitMQ**.
 
-## Логи (Loki)
+## Logs (Loki)
 
-Alloy читает stdout/stderr **всех** контейнеров хоста (через `docker.sock`, read-only) и отправляет их в Loki. Смотреть — Grafana → **Explore** → datasource **Loki**.
+Alloy reads the stdout/stderr of **every** container on the host (through `docker.sock`, read-only) and ships it to Loki. To browse: Grafana → **Explore** → datasource **Loki**.
 
-Метки (labels): `service` (имя сервиса compose: `django`, `celery-default`, `mq-async`, `proxy`, …), `container`, `project`, `level` (для строк Django/Celery). Всё остальное (`request_id`, `tenant_id`, `user_id`, `task`, `device_id`) — внутри строки, фильтруется в запросе.
+Labels: `service` (the compose service name: `django`, `celery-default`, `mq-async`, `proxy`, …), `container`, `project`, `level` (for Django/Celery lines). Everything else (`request_id`, `tenant_id`, `user_id`, `task`, `device_id`) is inside the line and is filtered in the query.
 
 ```logql
-# Всё по одному запросу: nginx, django, celery, mq-async
+# Everything for one request: nginx, django, celery, mq-async
 {project=~".+"} |= "7a7741bf4f7848e48250149c7ca63048"
 
-# Ошибки бэкенда за период
+# Backend errors over a period
 {service="django", level="ERROR"}
 
-# С DJANGO_LOG_FORMATTER=json — фильтр по полям
+# With DJANGO_LOG_FORMATTER=json: filter by fields
 {service=~"django|celery-.*"} | json | tenant_id="..." | level="WARNING"
 
-# nginx: 5xx и медленные запросы (access-лог в JSON, см. ниже)
+# nginx: 5xx and slow requests (JSON access log, see below)
 {service="proxy"} | json | status >= 500
 {service="proxy"} | json | request_time > 1
 ```
 
-**Связка nginx ↔ backend.** nginx-proxy пишет access-лог в JSON с полем `request_id` и передаёт тот же id бэкенду в заголовке `X-Request-ID` (`deploy/nginx/proxy.conf`, `LOG_FORMAT` сервиса `proxy`). Строка в `proxy` и строки в `django`/`celery-*` одного запроса находятся по одному id.
+**Linking nginx and the backend.** nginx-proxy writes a JSON access log with a `request_id` field and passes the same id to the backend in the `X-Request-ID` header (`deploy/nginx/proxy.conf`, `LOG_FORMAT` of the `proxy` service). The `proxy` line and the `django`/`celery-*` lines of one request share that id.
 
-Текстовые форматы Django ищутся через `|=`; для фильтров по полям (`| json | tenant_id=...`) поставь `DJANGO_LOG_FORMATTER=json` в `deploy/.env`.
+Django's text formats are searched with `|=`; for field filters (`| json | tenant_id=...`) set `DJANGO_LOG_FORMATTER=json` in `deploy/.env`.
 
 ### Logs Drilldown
 
-В Grafana 12 встроено приложение **Drilldown → Logs**: список сервисов с графиками объёма и ошибок, фильтры по `level` и полям кликами, вкладка **Patterns** (похожие строки сгруппированы в шаблоны — видно, кто больше всех пишет в лог). Запросы писать не нужно. Сервисы берутся из метки `service` (Loki сам переносит её в `service_name`), для этого в `loki/config.yml` включены `volume_enabled` и `pattern_ingester`. Поля JSON-логов (`tenant_id`, `task`, `request_id`) появляются как фильтры при `DJANGO_LOG_FORMATTER=json`.
+Grafana 12+ ships the **Drilldown → Logs** app: a list of services with volume and error graphs, click-to-filter by `level` and fields, and a **Patterns** tab (similar lines grouped into templates, showing who writes the most to the log). No queries needed. Services come from the `service` label (Loki copies it into `service_name` itself); `loki/config.yml` enables `volume_enabled` and `pattern_ingester` for this. JSON log fields (`tenant_id`, `task`, `request_id`) appear as filters with `DJANGO_LOG_FORMATTER=json`.
 
-### Обновление Grafana
+Loki's `/ready` answers 503 ("Ingester not ready") with this single-binary config, on 3.7.9 as well as 3.7.11, while ingestion and queries work. Nothing probes it today; keep that in mind before adding a healthcheck on `/ready`.
 
-Миграция базы Grafana при смене мажорной версии необратима — перед обновлением сделай бэкап volume:
+### Upgrading Grafana
+
+Grafana's database migration on a major version change is irreversible: back up the volume before upgrading, with Grafana stopped (it is a SQLite file):
 
 ```bash
+docker stop grafana
 docker run --rm -v monitoring_grafana_data:/data -v "$PWD":/backup alpine \
   tar czf /backup/grafana_data-$(date +%F).tgz -C /data .
 ```

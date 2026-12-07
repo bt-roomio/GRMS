@@ -16,8 +16,10 @@ x-logging: &default-logging
 
 services:
 
+  # 3.13 is the current Prometheus LTS line (fixes for a year), like 2.53 before it.
+  # TSDB written by v3 can only be read back by v2.55+, see UPGRADE.md before a rollback.
   prometheus:
-    image: prom/prometheus:v2.53.0
+    image: prom/prometheus:v3.13.5
     container_name: prometheus
     restart: always
     logging: *default-logging
@@ -33,13 +35,11 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=30d
       - --web.enable-lifecycle
-      - --web.console.libraries=/etc/prometheus/console_libraries
-      - --web.console.templates=/etc/prometheus/consoles
     networks:
       - roomio_net
 
   node-exporter:
-    image: prom/node-exporter:v1.8.2
+    image: prom/node-exporter:v1.13.1
     container_name: node-exporter
     restart: always
     logging: *default-logging
@@ -58,7 +58,7 @@ services:
       - roomio_net
 
   grafana:
-    image: grafana/grafana:12.4.14
+    image: grafana/grafana:13.3.2
     container_name: grafana
     restart: always
     logging: *default-logging
@@ -82,7 +82,7 @@ services:
       - roomio_net
 
   alertmanager:
-    image: prom/alertmanager:v0.27.0
+    image: prom/alertmanager:v0.35.1
     container_name: alertmanager
     restart: always
     logging: *default-logging
@@ -105,7 +105,7 @@ services:
       - roomio_net
 
   blackbox:
-    image: prom/blackbox-exporter:v0.25.0
+    image: prom/blackbox-exporter:v0.30.0
     container_name: blackbox
     restart: always
     logging: *default-logging
@@ -136,7 +136,7 @@ services:
       - roomio_net
 
   loki:
-    image: grafana/loki:3.7.9
+    image: grafana/loki:3.7.11
     container_name: loki
     restart: always
     logging: *default-logging
@@ -154,7 +154,7 @@ services:
       - roomio_net
 
   alloy:
-    image: grafana/alloy:v1.21.3
+    image: grafana/alloy:v1.22.0
     container_name: alloy
     restart: always
     logging: *default-logging
