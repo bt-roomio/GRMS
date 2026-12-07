@@ -1,7 +1,7 @@
 from rest_framework.parsers import JSONParser
 from rest_framework.views import APIView, Response
 
-from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
+from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
 from core.utils.permission import check_perms
 from main.models import Device
 from main.utils.save_attributes import save_attributes
@@ -85,7 +85,7 @@ def send_rabbit_mq_attributes(path_device_id, available_fields):
         try:
             send_to_rabbitmq(channel, message)
         finally:
-            channel.connection.close()
+            close_rabbitmq(channel)
 
 
 class AttributesChangeRPCView(APIView):

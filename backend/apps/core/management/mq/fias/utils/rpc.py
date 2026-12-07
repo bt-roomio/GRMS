@@ -1,7 +1,7 @@
 import logging
 
 from access_manager.utilits.dispatch_card_rpc import dispatch_card_rpc
-from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
+from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
 from main.models import Device, Guest
 from main.utils.access_context import get_guest_access_context
 from shuttle.models import Relation, RPCMessage
@@ -45,8 +45,10 @@ def send_card_operation_confirmation(device, operation_id, status="OK", text="")
 
     try:
         channel = connect_to_rabbitmq()
-        send_to_rabbitmq(channel, message)
-        channel.connection.close()
+        try:
+            send_to_rabbitmq(channel, message)
+        finally:
+            close_rabbitmq(channel)
 
         logger.info("confirmCardOperation operationId=%s status=%s", operation_id, status)
     except Exception:
