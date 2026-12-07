@@ -2,8 +2,19 @@ from django.db import models
 
 from core.models import BaseModel, UpdateByModel
 
+# Mews endpoints per environment, kept together so they change in one place.
+MEWS_API_BASE_URLS = {
+    "demo": "https://api.mews-demo.com/api/connector/v1",
+    "production": "https://api.mews.com/api/connector/v1",
+}
+MEWS_WS_URLS = {
+    "demo": "wss://ws.mews-demo.com/ws/connector",
+    "production": "wss://ws.mews.com/ws/connector",
+}
+MEWS_DEFAULT_ENVIRONMENT = "demo"
 
-class MewsConfiguration(BaseModel, UpdateByModel):
+
+class MewsConfiguration(UpdateByModel, BaseModel):
     """
     Mews API configuration for each tenant
     Stores credentials and settings for Mews integration
@@ -26,16 +37,17 @@ class MewsConfiguration(BaseModel, UpdateByModel):
     )
     is_active = models.BooleanField(
         default=True,
-        help_text="Enable/disable Mews integration for this tenant",  # pyright: ignore
+        help_text="Enable/disable Mews integration for this tenant",
     )
     auto_sync = models.BooleanField(
         default=True,
-        help_text="Automatically sync reservations in real-time",  # pyright: ignore
+        help_text="Automatically sync reservations in real-time",
     )
     last_sync = models.DateTimeField(null=True, blank=True, help_text="Last successful sync timestamp")
 
-    class Meta(BaseModel.Meta, UpdateByModel.Meta):
+    class Meta:
         db_table = "mews_configuration"
+        ordering = ("id",)
         verbose_name = "Mews Configuration"
         verbose_name_plural = "Mews Configurations"
 
@@ -45,15 +57,9 @@ class MewsConfiguration(BaseModel, UpdateByModel):
     @property
     def api_base_url(self) -> str:
         """Get API base URL based on environment"""
-        return {
-            "demo": "https://api.mews-demo.com/api/connector/v1",
-            "production": "https://api.mews.com/api/connector/v1",
-        }.get(str(self.environment)) or "https://api.mews-demo.com/api/connector/v1"
+        return MEWS_API_BASE_URLS.get(str(self.environment)) or MEWS_API_BASE_URLS[MEWS_DEFAULT_ENVIRONMENT]
 
     @property
     def ws_url(self):
         """Get WebSocket URL based on environment"""
-        return {
-            "demo": "wss://ws.mews-demo.com/ws/connector",
-            "production": "wss://ws.mews.com/ws/connector",
-        }.get(str(self.environment))
+        return MEWS_WS_URLS.get(str(self.environment))

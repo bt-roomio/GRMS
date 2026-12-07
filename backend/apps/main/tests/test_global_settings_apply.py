@@ -1,7 +1,9 @@
 import json
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 from django.urls import reverse
+from django.utils import timezone
 
 from core.tests.base import BaseTestCase
 from main.models import Device, DeviceProfile, GlobalSettingsTemplate, Room
@@ -68,7 +70,8 @@ class ApplyGlobalSettingsTemplateTest(GlobalSettingsDevicesMixin, BaseTestCase):
 
         attr = AttributeKv.objects.get(entity=self.gateway, attribute_key="temperature")
         self.assertEqual(attr.long_v, 22)
-        self.assertGreater(attr.last_update_ts, 10**12)  # milliseconds
+        # Stamped with the current time (a Unix value in the wrong unit would land far in the past).
+        self.assertLess(abs(timezone.now() - attr.last_update_ts), timedelta(minutes=1))
 
     def test_apply_increments_used(self, push, publish):
         self.apply()

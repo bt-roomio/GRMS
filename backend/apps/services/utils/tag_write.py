@@ -5,7 +5,8 @@ accepts it. Shared by ``PUT tag`` and the composite writes, which run several in
 
 from typing import NamedTuple
 
-from core.utils.get_time import get_mil_sec
+from django.utils import timezone
+
 from shuttle.models import AttributeKv
 from shuttle.utils.find_compatible_field import find_compatible_field
 from shuttle.views.json_rpc import prepare_mqtt_request
@@ -57,6 +58,6 @@ def write_tag_value(tag, value) -> WriteResult:
         setattr(tag, column, None)
     setattr(tag, field, stored)
     if not is_attribute:
-        tag.ts = get_mil_sec()  # TsKvLatest.save() does not refresh ts; AttributeKv.save() does
+        tag.ts = timezone.now()  # TsKvLatest.save() does not refresh ts; AttributeKv.save() does
     tag.save()
     return WriteResult(True, rpc)

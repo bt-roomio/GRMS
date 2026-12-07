@@ -1,4 +1,4 @@
-import time
+from django.utils import timezone
 
 from shuttle.models import AttributeKv
 
@@ -16,7 +16,7 @@ def save_attributes(devices, available_fields, scope):
                 entity_id=device,
                 attribute_type=scope,
                 attribute_key=key,
-                defaults={"entity_type": "DEVICE", **fields, "last_update_ts": time.time()},
+                defaults={"entity_type": "DEVICE", **fields, "last_update_ts": timezone.now()},
             )
             attributes[str(device)] = attributes.get(str(device), {})
             attributes[str(device)][key] = value

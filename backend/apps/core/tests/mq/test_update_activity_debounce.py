@@ -10,8 +10,9 @@ from unittest.mock import MagicMock, patch
 from django.test import override_settings
 
 from core.management.mq.handlers import state_device as sd
+from core.utils.date import to_datetime
 
-NOW = 100_000
+NOW = 1_800_000_000_000  # Unix ms, as lastActivityTime keeps it
 
 
 def _cache(last_activity_ts, active=True, status=True):
@@ -31,7 +32,7 @@ def _cache(last_activity_ts, active=True, status=True):
 
 def _run(cache, connected=True):
     with ExitStack() as stack:
-        stack.enter_context(patch.object(sd, "get_mil_sec", return_value=NOW))
+        stack.enter_context(patch.object(sd.timezone, "now", return_value=to_datetime(NOW)))
         stack.enter_context(patch.object(sd, "get_cached_attributes_batch", return_value=cache))
         stack.enter_context(patch.object(sd, "invalidate_attributes_cache", MagicMock()))
         stack.enter_context(patch.object(sd, "set_cached_attributes", MagicMock()))

@@ -5,13 +5,14 @@ from collections import defaultdict
 
 from asgiref.sync import sync_to_async
 from django.db import close_old_connections
+from django.utils import timezone
 
 from core.management.mq.devices.get_device import get_sub_device
 from core.management.mq.handlers.state_device import is_activity_debounced
 from core.utils.cache import invalidate_quick_cache
-from core.utils.get_time import get_mil_sec
+from core.utils.date import to_datetime, to_ms
 from main.models import Device
-from main.observables.device import publish_device
+from main.observables.device import publish_device_async
 from main.observables.room_status_async import publish_room_status_async
 from shuttle.models import AttributeKv
 from shuttle.services.attribute_kv_async import publish_updates_attribute_batch_async
@@ -37,7 +38,8 @@ async def sync_state_device_batch_async(batch: list[tuple]):
 
     logger.debug("[state_device_batch_async] Processing batch: %d messages", len(batch))
 
-    ts_now = get_mil_sec()
+    now = timezone.now()
+    ts_now = to_ms(now)  # lastActivityTime keeps a Unix-ms value
 
     # Group updates by device_id
     device_updates = defaultdict(
@@ -96,7 +98,7 @@ async def sync_state_device_batch_async(batch: list[tuple]):
                     attribute_key="active",
                     attribute_type=AttributeKv.SERVER_SCOPE,
                     bool_v=active_data["bool_v"],
-                    last_update_ts=active_data["last_update_ts"],
+                    last_update_ts=to_datetime(active_data["last_update_ts"]),
                 )
                 update_info["cached_tenant_id"] = active_data["tenant_id"]
                 update_info["cached_device_status"] = active_data.get("status", False)
@@ -109,7 +111,7 @@ async def sync_state_device_batch_async(batch: list[tuple]):
                     attribute_key="lastActivityTime",
                     attribute_type=AttributeKv.SERVER_SCOPE,
                     long_v=last_data["long_v"],
-                    last_update_ts=last_data["last_update_ts"],
+                    last_update_ts=to_datetime(last_data["last_update_ts"]),
                 )
                 if not update_info["cached_tenant_id"]:
                     update_info["cached_tenant_id"] = last_data["tenant_id"]
@@ -170,7 +172,7 @@ async def sync_state_device_batch_async(batch: list[tuple]):
             update_info["cached_device_status"] if from_cache else (info["status"] if info else False)
         )
 
-        if is_activity_debounced(connected, active_attr, last_activity_attr, current_device_status, ts_now):
+        if is_activity_debounced(connected, active_attr, last_activity_attr, current_device_status, now):
             continue
 
         device_needs_update = False
@@ -179,7 +181,7 @@ async def sync_state_device_batch_async(batch: list[tuple]):
         if active_attr:
             if active_attr.bool_v != connected:
                 active_attr.bool_v = connected
-                active_attr.last_update_ts = ts_now
+                active_attr.last_update_ts = now
                 active_attr.entity_type = "DEVICE"
                 to_update.append(active_attr)
 
@@ -193,7 +195,7 @@ async def sync_state_device_batch_async(batch: list[tuple]):
                     entity_type="DEVICE",
                     attribute_type=AttributeKv.SERVER_SCOPE,
                     bool_v=connected,
-                    last_update_ts=ts_now,
+                    last_update_ts=now,
                 )
             )
             devices_with_creates.add(device_id)
@@ -202,7 +204,7 @@ async def sync_state_device_batch_async(batch: list[tuple]):
         if last_activity_attr:
             if last_activity_attr.long_v != ts_now:
                 last_activity_attr.long_v = ts_now
-                last_activity_attr.last_update_ts = ts_now
+                last_activity_attr.last_update_ts = now
                 last_activity_attr.entity_type = "DEVICE"
                 to_update.append(last_activity_attr)
         else:
@@ -213,7 +215,7 @@ async def sync_state_device_batch_async(batch: list[tuple]):
                     entity_type="DEVICE",
                     attribute_type=AttributeKv.SERVER_SCOPE,
                     long_v=ts_now,
-                    last_update_ts=ts_now,
+                    last_update_ts=now,
                 )
             )
             devices_with_creates.add(device_id)
@@ -318,7 +320,7 @@ async def sync_state_device_batch_async(batch: list[tuple]):
                     {
                         "entity": str(device_id),
                         "key_name": attr_key,
-                        "last_update_ts": ts_now,
+                        "last_update_ts": now,
                         "scope": AttributeKv.SERVER_SCOPE,
                         "value": attr.bool_v if attr_key == "active" else attr.long_v,
                     }
@@ -378,7 +380,7 @@ async def sync_state_device_batch_async(batch: list[tuple]):
     for device in devices_for_room_status:
         try:
             await publish_room_status_async(device)
-            await sync_to_async(publish_device, thread_sensitive=True)(device)
+            await publish_device_async(device)
             tenant_ids_to_invalidate.add(device.tenant_id)
         except Exception as e:
             logger.warning("Failed to publish room status for device %s: %s", device.id, e)

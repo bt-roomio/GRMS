@@ -4,7 +4,7 @@ from django.test import TestCase
 from mews.handlers import ReservationEventHandler
 
 from core.rabbitmq.config import close_rabbitmq
-from core.utils.date import datetime_to_unix
+from core.utils.date import to_datetime
 from main.models import Guest, Room, Tenant
 
 TENANT_ID = "28c81921-f78e-4864-87d2-cec674f19d1c"
@@ -36,8 +36,8 @@ class IsAlreadyAppliedTest(TestCase):
             is_reservation=False,
             name="Amigo",
             lastname="Amigoyev",
-            check_in=datetime_to_unix(START),
-            check_out=datetime_to_unix(END),
+            check_in=to_datetime(START),
+            check_out=to_datetime(END),
             birthday=None,
             gender="Mister",
             language="en-US",

@@ -21,7 +21,6 @@ class PermissionsListViewTests(BaseTestCase):
 
         hidden_perms = [
             "session",
-            "customer",
             "logentry",
             "taskresult",
             "groupresult",

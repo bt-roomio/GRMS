@@ -4,9 +4,9 @@ import time
 from collections import defaultdict
 
 from django.db import OperationalError
+from django.utils import timezone
 
 from core.management.mq.devices.get_device import get_sub_device
-from core.utils.get_time import get_mil_sec
 from shuttle.models import AttributeKv
 from shuttle.tasks import (
     publish_updates_attribute_batch_task,
@@ -84,7 +84,7 @@ def _update_attribute_store_batch(device_updates, device_info):
     device_info: {device_id: device}
     """
     logger.debug("Starting batch attribute update for %d devices", len(device_updates))
-    ts_now = get_mil_sec()
+    now = timezone.now()
 
     all_objects = []
     updates_by_device = defaultdict(list)
@@ -105,7 +105,7 @@ def _update_attribute_store_batch(device_updates, device_info):
                 "dbl_v": None,
                 "json_v": None,
                 "entity_type": "DEVICE",
-                "last_update_ts": ts_now,
+                "last_update_ts": now,
                 field: value,
             }
             all_objects.append(
@@ -120,7 +120,7 @@ def _update_attribute_store_batch(device_updates, device_info):
                 {
                     "entity": str(device_id),
                     "key_name": key,
-                    "last_update_ts": ts_now,
+                    "last_update_ts": now,
                     "scope": AttributeKv.CLIENT_SCOPE,
                     "value": value,
                 }

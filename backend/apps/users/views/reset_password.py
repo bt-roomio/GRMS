@@ -1,7 +1,7 @@
-import time
 from typing import cast
 
 from django.http import HttpResponse
+from django.utils import timezone
 
 from drf_yasg.utils import APIView, swagger_auto_schema
 from rest_framework.exceptions import ValidationError
@@ -23,7 +23,7 @@ class ActivationLinkView(APIView):
     )
     def get(self, request, user_id):
         params = cast(ActivationLinkParamsDict, ActivationLinkParams.check(request.GET))
-        user = get_object_or_404(User, pk=user_id, is_active=True)
+        user = get_object_or_404(User.objects.active(), pk=user_id)
         return HttpResponse(send_reset_link_email(user, params.get("send_activation_mail")))
 
 
@@ -41,7 +41,7 @@ class ResetPasswordView(GenericAPIView):
         new_password = data.get("new_password")
         confirm_password = data.get("confirm_password")
 
-        if reset.expires_at < time.time():
+        if reset.expires_at < timezone.now():
             raise ValidationError({"key": ["Reset password token has expired."]})
 
         if new_password != confirm_password:

@@ -7,12 +7,12 @@ from core.utils.permission import check_perms
 from users.models import Role
 from users.serializers.role import RoleSerializer, RoleSimpleSerializer
 from users.swagger.roles import RoleDetailSwagger, RolesSwagger
-from users.utils.tenant_access import available_tenants_qs, is_unscoped_superuser, scoped_tenant_ids
+from users.utils.tenant_access import available_tenants_qs, scoped_tenant_ids
 
 
 def get_role_for(request, pk):
     """A chain admin is a superuser, so the scope has to be the chain, not the system."""
-    if is_unscoped_superuser(request.user):
+    if request.user.is_unscoped_superuser:
         return get_object_or_404(Role, pk=pk)
     return get_object_or_404(Role, pk=pk, tenant__in=available_tenants_qs(request.user))
 
@@ -29,7 +29,7 @@ def resolve_role_tenant_id(request):
         return request.user.tenant_id
 
     tenant_id = request.data.get("tenant")
-    if is_unscoped_superuser(request.user):
+    if request.user.is_unscoped_superuser:
         return tenant_id
 
     if str(tenant_id) not in scoped_tenant_ids(request.user):
@@ -43,7 +43,7 @@ class RolesListView(APIView):
     def get(self, request):
         instance = Role.objects.list(
             tenants=available_tenants_qs(request.user),
-            unscoped=is_unscoped_superuser(request.user),
+            unscoped=request.user.is_unscoped_superuser,
         )
         serializer = RoleSerializer(instance, many=True)
         return Response(serializer.data)

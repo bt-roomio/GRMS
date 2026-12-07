@@ -17,7 +17,6 @@ class StaffCardViewTest(BaseTestCase):
         "room.yaml",
         "guest.yaml",
         "public_space.yaml",
-        "customer.yaml",
         "device_profile.yaml",
         "device.yaml",
         "group.yaml",

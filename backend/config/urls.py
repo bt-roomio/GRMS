@@ -22,6 +22,14 @@ def to_front_signup(_):
     return redirect(f"{settings.FRONTEND_DOMAIN}/auth/login")
 
 
+# Docker networks are carved out of the RFC 1918 ranges. `is_private` would be too broad: it
+# also covers special-purpose ranges such as the TEST-NETs, which are not internal.
+_INTERNAL_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "::1/128", "fc00::/7")
+)
+
+
 def _is_internal_request(request) -> bool:
     """Prometheus scrapes django:8000 straight over the Docker network. A request through
     nginx-proxy always carries X-Real-IP / X-Forwarded-For (deploy/nginx/proxy.conf), and its
@@ -32,7 +40,7 @@ def _is_internal_request(request) -> bool:
         address = ipaddress.ip_address(request.META.get("REMOTE_ADDR", ""))
     except ValueError:
         return False
-    return address.is_private or address.is_loopback
+    return any(address in network for network in _INTERNAL_NETWORKS)
 
 
 def metrics_view(request):

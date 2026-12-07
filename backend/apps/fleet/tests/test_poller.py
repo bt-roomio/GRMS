@@ -1,15 +1,15 @@
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 from django.test import TestCase
 from django.utils import timezone
 
-from core.utils.get_time import get_mil_sec
 from fleet.models import FleetAuditLog, FleetNode
 from fleet.netbird.exceptions import NetBirdUnavailable
 from fleet.tasks import apply_peer, peer_name, poll_fleet_peers, sweep_unconfirmed
 from fleet.tests.factories import create_gateway
 from fleet.utils.code import node_prefix
-from fleet.utils.time import to_mil_sec
+from fleet.utils.time import parse_peer_time
 from main.models import Tenant
 
 TENANT_ID = "28c81921-f78e-4864-87d2-cec674f19d1c"
@@ -110,7 +110,7 @@ class PollerTest(TestCase):
 
     def test_confirmed_node_survives_a_stale_last_seen(self):
         """NetBird does not always refresh last_seen while a peer stays connected."""
-        old = get_mil_sec() - 3600 * 1000
+        old = timezone.now() - timedelta(hours=1)
         FleetNode.objects.filter(pk=self.node.pk).update(is_online=True, last_seen=old)
 
         self.assertEqual(sweep_unconfirmed([self.node.id]), [])
@@ -121,7 +121,7 @@ class PollerTest(TestCase):
     @patch("fleet.tasks.NetBirdClient")
     def test_netbird_outage_leaves_status_untouched(self, client_cls, _send):
         client_cls.return_value = MagicMock(list_peers=MagicMock(side_effect=NetBirdUnavailable("down")))
-        old = get_mil_sec() - 3600 * 1000
+        old = timezone.now() - timedelta(hours=1)
         FleetNode.objects.filter(pk=self.node.pk).update(is_online=True, last_seen=old)
 
         poll_fleet_peers()
@@ -129,11 +129,11 @@ class PollerTest(TestCase):
         self.node.refresh_from_db()
         self.assertTrue(self.node.is_online)
 
-    def test_last_seen_is_stored_in_milliseconds(self):
+    def test_last_seen_is_parsed_from_netbird(self):
         peer = make_peer()
         apply_peer(self.node, peer)
         self.node.refresh_from_db()
-        self.assertEqual(self.node.last_seen, to_mil_sec(peer["last_seen"]))
+        self.assertEqual(self.node.last_seen, parse_peer_time(peer["last_seen"]))
 
     @patch("fleet.observables.fleet_node._send")
     @patch("fleet.tasks.NetBirdClient")

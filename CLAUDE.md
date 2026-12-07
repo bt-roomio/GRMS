@@ -170,17 +170,17 @@ Note: `active_attribute_server_scope` and `read_write_cpu_ram` run via Celery be
 
 ### Database Models
 
-Key model patterns defined in `backend/apps/core/models.py`:
-- `BaseModel`: UUID primary key, created_at (Unix timestamp in milliseconds), created_by
-  - Uses `get_mil_sec()` for timestamps (Unix epoch in milliseconds)
-  - All models inherit from this for consistent ID and audit fields
-- `UpdateByModel`: updated_at, updated_by tracking
-  - Automatically updates `updated_at` on save if object exists
-- `BaseModelTs`: Alternative base with `ts` field instead of `created_at`
-- `NewUpdateByModel`: DateTimeField variant of UpdateByModel (uses Django DateTimeField instead of millisecond timestamps)
+Abstract bases live in the `backend/apps/core/models/` package (`from core.models import ...`):
+- `BaseModel`: UUID primary key, `created_at` (`DateTimeField`, `auto_now_add`), `created_by`
+- `UpdateByModel`: `updated_at` (`auto_now`), `updated_by`; mixed in first: `class Room(UpdateByModel, BaseModel)`
+- `BaseModelTs`: UUID primary key plus `ts`, the time of an event (set by the writer)
+- `FullCleanOnSaveMixin` (runs `full_clean()` on save), `ValueFieldMixin` (`get_value` over the `*_v` columns)
+- `created_by`/`updated_by` use `related_name="+"`: no reverse accessors on `User`
+- Concrete models use a plain `class Meta:` with explicit options (`db_table`, `ordering`, ...), not `Meta(BaseModel.Meta)`
+- Managers are typed: `objects: ClassVar[XQuerySet] = cast(XQuerySet, XQuerySet.as_manager())`
+- Large apps keep models in a `models/` package split by aggregate, re-exported from `models/__init__.py`
 - Time-series models use TimescaleDB hypertables for device telemetry
 - Most models use `models.AutoField` as DEFAULT_AUTO_FIELD
-- Custom `UnixTimeStampField` stores timestamps as Unix epoch milliseconds
 
 ### API Design
 
@@ -301,7 +301,7 @@ All texts in the code are in English: anything a user sees (API and validation m
 
 ### Adding a New Model
 
-1. Create model in appropriate app's `models.py`, inherit from `BaseModel` or `UpdateByModel`
+1. Create model in the app's `models/` package (or `models.py`), inherit from `BaseModel` (plus `UpdateByModel` to track changes)
 2. Create queryset in app's `querysets/` directory (if complex queries needed)
 3. Create serializer in app's `serializers/` directory
 4. Create viewset in app's `views/` directory
@@ -334,9 +334,10 @@ Note: Django will automatically generate migrations. Never write migrations manu
 ## Key Architectural Decisions
 
 ### Timestamp Handling
-- All timestamps are stored as Unix epoch in **milliseconds** (not seconds)
-- Use `get_mil_sec()` from `core.utils.get_time` for timestamp generation
-- Custom `UnixTimeStampField` handles millisecond timestamps
+- Every timestamp column is a `DateTimeField` (`DateField` for dates such as `Guest.birthday`); REST and WebSocket payloads carry ISO 8601
+- Use `django.utils.timezone.now()` for model fields; `core.utils.date.to_datetime()` / `to_ms()` convert from/to Unix seconds or milliseconds at the edges (device telemetry, FIAS, Hoteza, NetBird)
+- Unix milliseconds remain only in device protocols and telemetry values (e.g. `lastActivityTime.long_v`, MQ `ts`); `get_mil_sec()` is for those and for cache timers
+- `UnixTimeStampField` is kept only because historical migrations import it
 
 ### Multi-Process Architecture
 - Each process is a separate Docker Compose service built from the same image (no supervisord)

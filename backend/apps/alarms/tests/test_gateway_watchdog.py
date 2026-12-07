@@ -2,6 +2,7 @@ from django.core.management import call_command
 
 from alarms.services.attributes import get_server_attribute
 from alarms.tests.base import DEVICE_ID, FOREIGN_DEVICE_ID, OTHER_DEVICE_ID, AlarmTestCase
+from core.utils.date import to_datetime
 from core.utils.get_time import get_mil_sec
 from main.models import Device
 from shuttle.models import AttributeKv, Relation
@@ -35,8 +36,8 @@ class GatewayWatchdogTest(AlarmTestCase):
         """Write the two attributes the way mq-async leaves them, aged as given."""
         activity_ts = self.now - activity_age_sec * 1000
         values = {
-            "active": {"bool_v": active, "last_update_ts": self.now - active_age_sec * 1000},
-            "lastActivityTime": {"long_v": activity_ts, "last_update_ts": activity_ts},
+            "active": {"bool_v": active, "last_update_ts": to_datetime(self.now - active_age_sec * 1000)},
+            "lastActivityTime": {"long_v": activity_ts, "last_update_ts": to_datetime(activity_ts)},
         }
         for key, fields in values.items():
             scope = {"entity_id": gateway_id, "attribute_type": AttributeKv.SERVER_SCOPE, "attribute_key": key}

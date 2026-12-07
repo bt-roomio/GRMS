@@ -4,6 +4,7 @@ from unittest.mock import patch
 from django.core.cache import cache
 from django.urls import reverse
 
+from core.utils.date import to_datetime
 from main.models import Device, Room
 from services.consumers.tags import RoomTagsConsumer, TagDetailConsumer
 from services.models import Integration, MappingProfile
@@ -340,8 +341,8 @@ class CompositeReviewFixesTest(CompositeTagTestCase):
 
     def test_computed_physical_tag_takes_the_inputs_time(self):
         physical = self.attribute("fcumode", long_v=99)
-        AttributeKv.objects.filter(pk=physical.pk).update(last_update_ts=1_000)
-        AttributeKv.objects.filter(pk=self.mode.pk).update(last_update_ts=1_800_000_000_000)
+        AttributeKv.objects.filter(pk=physical.pk).update(last_update_ts=to_datetime(1_000))
+        AttributeKv.objects.filter(pk=self.mode.pk).update(last_update_ts=to_datetime(1_800_000_000_000))
         tag = self.fcumode()
         self.assertTrue(tag["updated_at"].startswith("2027-01-15"), tag["updated_at"])
 

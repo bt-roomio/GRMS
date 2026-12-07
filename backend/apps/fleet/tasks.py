@@ -3,8 +3,8 @@ import logging
 
 from celery import shared_task
 from django.conf import settings
+from django.utils import timezone
 
-from core.utils.get_time import get_mil_sec
 from fleet.actions import ACTIONS, build_command
 from fleet.models import FleetAuditLog, FleetJob, FleetJobTask, FleetNode
 from fleet.netbird.client import NetBirdClient
@@ -16,7 +16,7 @@ from fleet.utils.code import node_prefix
 from fleet.utils.db import db
 from fleet.utils.exceptions import FleetError, FleetNodeNotEnrolled
 from fleet.utils.job import finish
-from fleet.utils.time import to_mil_sec
+from fleet.utils.time import parse_peer_time
 
 logger = logging.getLogger(__name__)
 
@@ -52,12 +52,12 @@ def apply_peer(node: FleetNode, peer: dict) -> bool:
         "netbird_peer_id": peer_id,
         "mesh_ip": peer.get("ip") or node.mesh_ip,
         "is_online": bool(peer.get("connected")),
-        "last_seen": to_mil_sec(peer.get("last_seen")) or node.last_seen,
+        "last_seen": parse_peer_time(peer.get("last_seen")) or node.last_seen,
         "os": peer.get("os") or node.os,
         "netbird_version": peer.get("version") or node.netbird_version,
     }
     if first_pin:
-        updates["enrolled_at"] = node.enrolled_at or get_mil_sec()
+        updates["enrolled_at"] = node.enrolled_at or timezone.now()
 
     changed = [field for field, value in updates.items() if getattr(node, field) != value]
     if not changed:
@@ -86,7 +86,7 @@ def sweep_unconfirmed(confirmed_ids) -> list:
     """
     stale = FleetNode.objects.is_active().filter(is_online=True).exclude(id__in=confirmed_ids)
     rows = list(stale.values_list("id", "tenant_id"))
-    stale.update(is_online=False, updated_at=get_mil_sec())
+    stale.update(is_online=False, updated_at=timezone.now())
 
     publish_fleet_nodes(tenant_id for _, tenant_id in rows)
     return [node_id for node_id, _ in rows]
@@ -163,7 +163,7 @@ async def _run_one(job, task, command, timeout, semaphore, user):
         # The kill switch, checked once per node rather than once per batch: a
         # cancel lands on everything that has not been dialled yet.
         if await _job_status(job.id) == FleetJob.STATUS.CANCELLED:
-            await _save_task(task, status=FleetJobTask.STATUS.CANCELLED, finished_at=get_mil_sec())
+            await _save_task(task, status=FleetJobTask.STATUS.CANCELLED, finished_at=timezone.now())
             return
 
         node = task.node
@@ -176,11 +176,11 @@ async def _run_one(job, task, command, timeout, semaphore, user):
                 task,
                 status=FleetJobTask.STATUS.SKIPPED,
                 error=f"{task.node_code} is not enrolled — it has no mesh IP yet.",
-                finished_at=get_mil_sec(),
+                finished_at=timezone.now(),
             )
             return
 
-        started = get_mil_sec()
+        started = timezone.now()
         await _save_task(task, status=FleetJobTask.STATUS.RUNNING, started_at=started)
 
         try:
@@ -194,7 +194,7 @@ async def _run_one(job, task, command, timeout, semaphore, user):
                     FleetJobTask.STATUS.SKIPPED if isinstance(exc, FleetNodeNotEnrolled) else FleetJobTask.STATUS.FAILED
                 ),
                 error=str(exc),
-                finished_at=get_mil_sec(),
+                finished_at=timezone.now(),
             )
             await alog_action(
                 FleetAuditLog.ACTION.COMMAND_RUN,
@@ -213,7 +213,7 @@ async def _run_one(job, task, command, timeout, semaphore, user):
             exit_code=rc,
             stdout=_clip(result["stdout"]),
             stderr=_clip(result["stderr"]),
-            finished_at=get_mil_sec(),
+            finished_at=timezone.now(),
         )
         await alog_action(
             FleetAuditLog.ACTION.COMMAND_RUN,
@@ -224,7 +224,7 @@ async def _run_one(job, task, command, timeout, semaphore, user):
                 "action": job.action,
                 "command": command,
                 "rc": rc,
-                "duration_ms": get_mil_sec() - started,
+                "duration_ms": int((timezone.now() - started).total_seconds() * 1000),
             },
         )
 
@@ -267,12 +267,12 @@ def _finalize(job, reason=None) -> None:
     cancelled = job.status == FleetJob.STATUS.CANCELLED
 
     if cancelled:
-        leftover.update(status=FleetJobTask.STATUS.CANCELLED, finished_at=get_mil_sec())
+        leftover.update(status=FleetJobTask.STATUS.CANCELLED, finished_at=timezone.now())
     else:
         leftover.update(
             status=FleetJobTask.STATUS.FAILED,
             error=reason or "The job ended before this node was reached.",
-            finished_at=get_mil_sec(),
+            finished_at=timezone.now(),
         )
 
     finish(job, job.status if cancelled else FleetJob.STATUS.DONE)
@@ -309,7 +309,7 @@ def run_fleet_job(job_id):
         return
 
     job.status = FleetJob.STATUS.RUNNING
-    job.started_at = get_mil_sec()
+    job.started_at = timezone.now()
     job.save(update_fields=["status", "started_at", "updated_at"])
 
     timeout = (ACTIONS[job.action].timeout if job.action in ACTIONS else None) or settings.FLEET_SSH_COMMAND_TIMEOUT

@@ -1,13 +1,15 @@
 import logging
 from collections import defaultdict
+from datetime import timedelta
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
+from django.utils import timezone
 
-from core.utils.get_time import get_mil_sec
+from core.utils.date import to_datetime, to_ms
 from main.models import Device
-from main.serializers.device import SimpleDeviceSerializer
+from main.observables.device import device_changed_message
 from shuttle.models import AttributeKv
 from shuttle.services.attribute_kv import publish_updates_attribute_batch
 from shuttle.utils.has_changed_and_update import (
@@ -19,7 +21,7 @@ from shuttle.utils.has_changed_and_update import (
 logger = logging.getLogger(__name__)
 
 
-def is_activity_debounced(connected, active_attr, last_activity_attr, device_status, ts_now) -> bool:
+def is_activity_debounced(connected, active_attr, last_activity_attr, device_status, now) -> bool:
     """True when an "online" message changes nothing worth writing: the device is already online
     everywhere and its lastActivityTime was written within DEVICE_ACTIVITY_DEBOUNCE_SEC.
 
@@ -34,7 +36,7 @@ def is_activity_debounced(connected, active_attr, last_activity_attr, device_sta
         and active_attr.bool_v
         and last_activity_attr is not None
         and last_activity_attr.last_update_ts
-        and last_activity_attr.last_update_ts > ts_now - settings.DEVICE_ACTIVITY_DEBOUNCE_SEC * 1000
+        and last_activity_attr.last_update_ts > now - timedelta(seconds=settings.DEVICE_ACTIVITY_DEBOUNCE_SEC)
     )
 
 
@@ -56,9 +58,7 @@ def _publish_status_batch(devices):
             sends.append(
                 (f"room_status_{tenant_id}", {"type": "get_latest_activity", "update": {"tenant_id": tenant_id}})
             )
-        sends.append(
-            (f"device_{tenant_id}", {"type": "device_latest_activity", "update": SimpleDeviceSerializer(device).data})
-        )
+        sends.append(device_changed_message(device))
 
     if not sends:
         return
@@ -80,7 +80,8 @@ def update_activity_devices_batch(device_ids: list, connected: bool = True):
         return
 
     device_ids = list(dict.fromkeys(device_ids))
-    ts_now = get_mil_sec()
+    now = timezone.now()
+    ts_now = to_ms(now)  # lastActivityTime keeps a Unix-ms value
 
     attr_map_by_device: dict = {}
     from_cache_by_device: dict = {}
@@ -106,7 +107,7 @@ def update_activity_devices_batch(device_ids: list, connected: bool = True):
                     attribute_key="active",
                     attribute_type=AttributeKv.SERVER_SCOPE,
                     bool_v=active_data["bool_v"],
-                    last_update_ts=active_data["last_update_ts"],
+                    last_update_ts=to_datetime(active_data["last_update_ts"]),
                 )
                 cached_tenant_by_device[device_id] = active_data["tenant_id"]
                 cached_status_by_device[device_id] = active_data.get("status", False)
@@ -119,7 +120,7 @@ def update_activity_devices_batch(device_ids: list, connected: bool = True):
                     attribute_key="lastActivityTime",
                     attribute_type=AttributeKv.SERVER_SCOPE,
                     long_v=last_data["long_v"],
-                    last_update_ts=last_data["last_update_ts"],
+                    last_update_ts=to_datetime(last_data["last_update_ts"]),
                 )
                 cached_tenant_by_device.setdefault(device_id, last_data["tenant_id"])
 
@@ -175,7 +176,7 @@ def update_activity_devices_batch(device_ids: list, connected: bool = True):
             else device_info_by_id.get(str(device_id), {}).get("status", False)
         )
 
-        if is_activity_debounced(connected, active_attr, last_activity_attr, current_device_status, ts_now):
+        if is_activity_debounced(connected, active_attr, last_activity_attr, current_device_status, now):
             skip_devices.add(device_id)
             continue
 
@@ -184,7 +185,7 @@ def update_activity_devices_batch(device_ids: list, connected: bool = True):
         if active_attr:
             if active_attr.bool_v != connected:
                 active_attr.bool_v = connected
-                active_attr.last_update_ts = ts_now
+                active_attr.last_update_ts = now
                 active_attr.entity_type = "DEVICE"
                 to_update.append(active_attr)
                 devices_with_changes.add(device_id)
@@ -199,7 +200,7 @@ def update_activity_devices_batch(device_ids: list, connected: bool = True):
                     entity_type="DEVICE",
                     attribute_type=AttributeKv.SERVER_SCOPE,
                     bool_v=connected,
-                    last_update_ts=ts_now,
+                    last_update_ts=now,
                 )
             )
             devices_with_changes.add(device_id)
@@ -208,7 +209,7 @@ def update_activity_devices_batch(device_ids: list, connected: bool = True):
         if last_activity_attr:
             if last_activity_attr.long_v != ts_now:
                 last_activity_attr.long_v = ts_now
-                last_activity_attr.last_update_ts = ts_now
+                last_activity_attr.last_update_ts = now
                 last_activity_attr.entity_type = "DEVICE"
                 to_update.append(last_activity_attr)
                 devices_with_changes.add(device_id)
@@ -220,7 +221,7 @@ def update_activity_devices_batch(device_ids: list, connected: bool = True):
                     entity_type="DEVICE",
                     attribute_type=AttributeKv.SERVER_SCOPE,
                     long_v=ts_now,
-                    last_update_ts=ts_now,
+                    last_update_ts=now,
                 )
             )
             devices_with_changes.add(device_id)
@@ -286,7 +287,7 @@ def update_activity_devices_batch(device_ids: list, connected: bool = True):
                     {
                         "entity": str(device_id),
                         "key_name": attr_key,
-                        "last_update_ts": ts_now,
+                        "last_update_ts": now,
                         "scope": AttributeKv.SERVER_SCOPE,
                         "value": attr.bool_v if attr_key == "active" else attr.long_v,
                     }

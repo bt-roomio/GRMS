@@ -15,7 +15,6 @@ class DeviceTest(BaseTestCase):
         "users.yaml",
         "room.yaml",
         "public_space.yaml",
-        "customer.yaml",
         "device_profile.yaml",
         "device.yaml",
         "device_credentials.yaml",
@@ -29,7 +28,6 @@ class DeviceTest(BaseTestCase):
         self.device_profile_id = "be17d30b-9785-4415-bfa5-e7fdaf19e37c"
         self.tenant_id = "28c81921-f78e-4864-87d2-cec674f19d1c"
         self.room_id = "df77f910-2dcd-45cf-b6be-054c744561a7"
-        self.customer_id = "336c07bf-5613-4dfe-a74b-c4fe09f35a1e"
 
     def test_list_success(self):
         response = self.client.get(reverse("main:device-list"))
@@ -42,7 +40,6 @@ class DeviceTest(BaseTestCase):
         self.assertEqual(first_device["name"], "DHT11 Demo Device")
         self.assertEqual(first_device["type"], "default")
         self.assertEqual(str(first_device["room"]["id"]), self.room_id)
-        self.assertEqual(str(first_device["customer"]), self.customer_id)
         self.assertEqual(str(first_device["tenant"]), self.tenant_id)
         self.assertEqual(str(first_device["device_profile"]["id"]), self.device_profile_id)
 
@@ -90,7 +87,6 @@ class DeviceTest(BaseTestCase):
                 "name": "Device DHT",
                 "type": "default",
                 "device_profile": self.device_profile_id,
-                "customer": self.customer_id,
                 "room": self.room_id,
                 "label": "Test Label",
                 "additional_info": {"test": "data"},
@@ -190,7 +186,6 @@ class DeviceTest(BaseTestCase):
             "name": "Device Test Updated",
             "type": "custom",
             "device_profile": str(device.device_profile_id),
-            "customer": str(device.customer_id) if device.customer_id else None,
             "room": str(device.room_id) if device.room_id else None,
             "tenant": str(device.tenant_id),
             "label": "Updated Label",
