@@ -1,5 +1,6 @@
-import time
 from dataclasses import dataclass
+
+from django.utils import timezone
 
 from shuttle.models import AttributeKv
 
@@ -28,7 +29,7 @@ def update_room_device_attributes(room, attributes: list[AttributeConfig]):
             attribute_key=attr.attribute_key,
             entity_type="DEVICE",
             attribute_type=attr.attribute_type,
-            defaults={"last_update_ts": time.time(), "long_v": attr.value},
+            defaults={"last_update_ts": timezone.now(), "long_v": attr.value},
         )
         device_gateway = Device.objects.get_relation_or_gateway(device.id)
         yield ({attr.attribute_key: attr.value}, attr.attribute_type, str(device_gateway), device.name)

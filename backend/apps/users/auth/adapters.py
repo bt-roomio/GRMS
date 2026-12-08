@@ -5,12 +5,9 @@ from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.socialaccount.providers.base import AuthError
 from django.conf import settings
-from django.contrib.auth import get_user_model
 
 from users.auth.errors import SocialLoginError, social_login_error_redirect
-
-User = get_user_model()
-
+from users.models import User
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +38,7 @@ class NoNewSocialSignupAdapter(DefaultSocialAccountAdapter):
             raise ImmediateHttpResponse(social_login_error_redirect(SocialLoginError.NO_EMAIL))
 
         try:
-            user = User.objects.get(email__iexact=email, is_active=True)
+            user = User.objects.active().get(email=email)
         except User.DoesNotExist:
             raise ImmediateHttpResponse(social_login_error_redirect(SocialLoginError.NO_USER))
 

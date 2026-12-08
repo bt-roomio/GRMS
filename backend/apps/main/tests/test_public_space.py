@@ -13,7 +13,6 @@ class PublicSpaceTest(BaseTestCase):
         "roles_permissions.yaml",
         "users.yaml",
         "public_space.yaml",
-        "customer.yaml",
         "device_profile.yaml",
         "room.yaml",
         "device.yaml",

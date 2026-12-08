@@ -12,7 +12,6 @@ from django.core.management import call_command
 COMMON_FIXTURES = [
     "tenant_profile.yaml",
     "tenant.yaml",
-    "customer.yaml",
     "roles_permissions.yaml",
     "users.yaml",
     "room.yaml",

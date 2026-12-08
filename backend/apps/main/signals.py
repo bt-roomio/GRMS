@@ -7,7 +7,7 @@ from django.conf import settings
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
-from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
+from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
 from core.utils.cache import invalidate_quick_cache
 from core.utils.helpers import safely_remove
 from main.models import Dashboard, Device, DeviceProfile, Guest, PublicSpace, Room, RoomType
@@ -210,7 +210,6 @@ def _get_tenant_general_settings(room: Room) -> dict:
 def _update_room_devices_status(room: Room) -> None:
     logger.info("✓ Updating room attributes for room %s", room.number)
     try:
-        channel = connect_to_rabbitmq()
         swap_flag = isinstance(room.additional_info, dict) and room.additional_info.get("swap_flag", "") or ""
         is_swap_flag = swap_flag.isdigit() and bool(int(swap_flag))
 
@@ -232,9 +231,17 @@ def _update_room_devices_status(room: Room) -> None:
             return
 
         logger.info("✓ Changing attributes: %s", attrs)
-        for attr_data, attr_type, device_id, device_name in update_room_device_attributes(room, attrs):
-            if not is_swap_flag:
+        # Materialize first: the DB writes must happen even when nothing is sent (swap_flag)
+        updates = list(update_room_device_attributes(room, attrs))
+        if is_swap_flag or not updates:
+            return
+
+        channel = connect_to_rabbitmq()
+        try:
+            for attr_data, attr_type, device_id, device_name in updates:
                 send_msg_status_room(channel, attr_type, attr_data, device_id, device_name)
+        finally:
+            close_rabbitmq(channel)
     except Exception:
         logger.exception("✗ Failed to update room devices for room %s", room.number)
 

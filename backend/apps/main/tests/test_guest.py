@@ -54,11 +54,18 @@ class GuestTest(BaseTestCase):
         payload = {
             "name": "Guido",
             "lastname": "Van Rossum",
-            "check_in": 1722332871,
-            "check_out": 1722332912,
+            "check_in": "2024-07-30T09:47:51Z",
+            "check_out": "2024-07-30T09:48:32Z",
             "room": "df77f910-2dcd-45cf-b6be-054c744561a7",
         }
         response = self.client.post(url, payload, format="json")
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.data["name"], "Guido")
         self.assertEqual(response.data["room"], str(uuid.UUID(payload["room"])))
+
+    def test_update_sets_check_out_when_guest_has_none(self):
+        # The fixture guest has no check_out: setting one must not compare against None.
+        url = reverse("main:guest-detail", kwargs={"pk": "5b66af57-fb27-4c26-9986-b9994e644605"})
+        response = self.client.put(url, {"check_out": "2024-08-02T12:00:00Z"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["check_out"], "2024-08-02T12:00:00Z")

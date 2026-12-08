@@ -1,8 +1,8 @@
 """Turning a request into a job: which nodes, and one task per node."""
 
 from django.db import transaction
+from django.utils import timezone
 
-from core.utils.get_time import get_mil_sec
 from fleet.models import FleetJob, FleetJobTask, FleetNode
 
 
@@ -59,5 +59,5 @@ def create_job(*, tenant, action, params, nodes, user) -> FleetJob:
 
 def finish(job, status) -> None:
     job.status = status
-    job.finished_at = get_mil_sec()
+    job.finished_at = timezone.now()
     job.save(update_fields=["status", "finished_at", "updated_at"])

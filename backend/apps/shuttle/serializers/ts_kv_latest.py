@@ -20,7 +20,7 @@ class SimpleTsKvLatestSerializer(serializers.ModelSerializer):
 
 
 class TsKvLatestSerializer(serializers.Serializer):
-    ts = serializers.IntegerField()
+    ts = serializers.DateTimeField()
     key_name = serializers.CharField()
     value = DynamicField()
 
@@ -31,7 +31,7 @@ class RoomTsKvLatestSerializer(serializers.Serializer):
 
     id = serializers.UUIDField()
     key_name = serializers.CharField(source="key__key")
-    ts = serializers.IntegerField()
+    ts = serializers.DateTimeField()
     value = serializers.SerializerMethodField()
 
     def get_value(self, obj):

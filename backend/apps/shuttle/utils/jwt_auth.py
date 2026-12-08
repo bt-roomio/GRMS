@@ -3,12 +3,11 @@ from urllib.parse import parse_qs
 from channels.auth import AuthMiddlewareStack
 from channels.db import database_sync_to_async
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.db import close_old_connections
 from jwt import DecodeError, ExpiredSignatureError, InvalidSignatureError
 from jwt import decode as jwt_decode
 
-User = get_user_model()
+from users.models import User
 
 
 class JWTAuthMiddleware:
@@ -28,7 +27,7 @@ class JWTAuthMiddleware:
 
     @database_sync_to_async
     def get_user(self, user_id):
-        return User.objects.get(id=user_id, is_active=True)
+        return User.objects.active().get(id=user_id)
 
 
 def JWTAuthMiddlewareStack(app):

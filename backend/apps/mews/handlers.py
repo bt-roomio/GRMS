@@ -3,9 +3,9 @@ from typing import Any, ClassVar
 
 from mews.client import MewsAPIClient
 
-from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
-from core.utils.date import datetime_to_unix
-from main.models import Guest
+from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
+from core.utils.date import to_date, to_datetime
+from main.models import Guest, Room
 
 logger = logging.getLogger(__name__)
 
@@ -310,7 +310,7 @@ class ReservationEventHandler:
             standardized_data["nationality"] = customer.get("NationalityCode")
 
         if customer.get("BirthDate") is not None:
-            standardized_data["birthday"] = datetime_to_unix(customer.get("BirthDate"))
+            standardized_data["birthday"] = customer.get("BirthDate")
 
         return standardized_data
 
@@ -330,8 +330,10 @@ class ReservationEventHandler:
 
             # Connect and send to RabbitMQ
             channel = connect_to_rabbitmq()
-            send_to_rabbitmq(channel, message, routing_key="pmsMessages")
-            channel.connection.close()
+            try:
+                send_to_rabbitmq(channel, message, routing_key="pmsMessages")
+            finally:
+                close_rabbitmq(channel)
 
             logger.info(
                 "Published PMS message to RabbitMQ: %s for guest %s %s in room %s",
@@ -446,13 +448,68 @@ class ReservationEventHandler:
                 )
                 return guest
 
-            # Guest exists in same room - skip
-            logger.info("Guest %s %s already in room %s", guest.name, guest.lastname, room_number)
+            # Same room, but some stay details changed (e.g. an extension): a plain update
             return None
 
         except Guest.DoesNotExist:
             # New guest - proceed with check-in
             return None
+
+    def _is_already_applied(self, event_type: str, data: dict[str, Any]) -> bool:
+        """
+        Check whether pms_handler would change nothing if this message were published
+
+        Every sync run re-reads all reservations colliding with its window, i.e. every in-house
+        guest, and pms_handler re-applies each check-in in full (guest update, room state
+        recalculation, WebSocket publish). Only the messages that change something are worth
+        sending: the fields compared are the ones handle_checkin writes (plus the room state it
+        recalculates), so a stay extension, a room move or a renamed guest still goes through.
+
+        Args:
+            event_type: "checkin" or "checkout" (other events are always published)
+            data: Standardized guest data from _build_standardized_data
+
+        Returns:
+            True if the message can be skipped
+        """
+        pms_id = data.get("pms_id")
+        if not pms_id:
+            return False
+
+        if event_type == "checkout":
+            # handle_checkout only acts on an active guest with this pms_id
+            return not Guest.objects.filter(pms_id=pms_id, is_active=True).exists()
+
+        if event_type != "checkin" or not data.get("check_in_date") or not data.get("check_out_date"):
+            return False
+
+        # handle_checkin looks the guest up by pms_id alone
+        guests = list(Guest.objects.filter(pms_id=pms_id).select_related("room")[:2])
+        if len(guests) != 1:
+            return False
+        guest = guests[0]
+
+        info = guest.additional_info if isinstance(guest.additional_info, dict) else {}
+        return (
+            guest.is_active
+            and not guest.is_reservation
+            and guest.tenant_id == self.tenant.id
+            and not guest.auto_check_out
+            and guest.room is not None
+            and guest.room.number == data.get("room_number")
+            # handle_checkin saves the guest first and the room state after it: a check-in that
+            # failed in between must still be re-sent, or the room stays Available for good
+            and Room.CheckedIn in (guest.room.state or [])
+            and guest.name == data.get("first_name")
+            and guest.lastname == data.get("last_name")
+            and guest.check_in == to_datetime(data["check_in_date"])
+            and guest.check_out == to_datetime(data["check_out_date"])
+            and guest.birthday == to_date(data.get("birthday"))
+            and guest.gender == data.get("gender")
+            and guest.language == data.get("language")
+            and guest.nationality == data.get("nationality")
+            and all(info.get(key) == value for key, value in (data.get("additional_info") or {}).items())
+        )
 
     def _checked_out_from_roomio(self, customer_id: str, reservation_id: str) -> bool:
         """
@@ -579,19 +636,6 @@ class ReservationEventHandler:
                         stats["skipped"] += 1
                         continue
 
-                    existing_guest = self._check_for_guest_move(customer_id, room_number)  # ty: ignore
-                    if existing_guest:
-                        # This is a guest move, not a new check-in
-                        # The pms_handler will handle the move when it receives the message
-                        logger.info(
-                            "Detected guest move for %s %s: room %s → %s",
-                            customer.get("FirstName"),
-                            customer.get("LastName"),
-                            existing_guest.room.number if existing_guest.room else "N/A",
-                            room_number,
-                        )
-                        # Still publish as check-in - pms_handler will detect it's a move
-
                 # Build standardized data
                 standardized_data = self._build_standardized_data(
                     event=event_data,
@@ -600,6 +644,28 @@ class ReservationEventHandler:
                     reservation_id=reservation_id,  # ty: ignore
                     resource_id=resource_id,  # ty: ignore
                 )
+
+                if self._is_already_applied(event_type, standardized_data):
+                    logger.debug(
+                        "Skipping %s for reservation %s: guest %s is already up to date",
+                        event_type,
+                        reservation_id,
+                        customer_id,
+                    )
+                    stats["skipped"] += 1
+                    continue
+
+                if event_type == "checkin":
+                    existing_guest = self._check_for_guest_move(customer_id, room_number)  # ty: ignore
+                    if existing_guest:
+                        # Still published as a check-in: pms_handler detects the move itself
+                        logger.info(
+                            "Detected guest move for %s %s: room %s → %s",
+                            customer.get("FirstName"),
+                            customer.get("LastName"),
+                            existing_guest.room.number if existing_guest.room else "N/A",
+                            room_number,
+                        )
 
                 logger.info("Standardized data for customer %s: %s", customer_id, standardized_data)
 

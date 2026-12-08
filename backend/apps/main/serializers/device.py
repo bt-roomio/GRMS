@@ -189,7 +189,6 @@ class DeviceSerializer(serializers.ModelSerializer):
             "status",
             "type",
             "tenant",
-            "customer",
             "room",
             "as_door_lock_room",
             "public_spaces",

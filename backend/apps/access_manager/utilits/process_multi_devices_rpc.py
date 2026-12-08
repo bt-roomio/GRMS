@@ -9,7 +9,7 @@ from access_manager.utilits.need_sync import need_sync
 from access_manager.utilits.not_need_sync import not_need_sync
 from access_manager.utilits.prepare_rpc_request import prepare_rpc_request
 from access_manager.utilits.remove_slots import remove_card_device_slots
-from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
+from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
 from core.utils.str_to_dict import str_to_dict
 from main.models import Device
 from shuttle.models import RPCMessage
@@ -76,7 +76,10 @@ def send_card_rpc_request(device: Device, request_params: dict, cards: List[str]
         if not cards:
             return {"success": False, "message": "No card parameters to send"}
         channel = connect_to_rabbitmq()
-        send_to_rabbitmq(channel, message)
+        try:
+            send_to_rabbitmq(channel, message)
+        finally:
+            close_rabbitmq(channel)
 
         timeout_seconds = 10
         start_time = time.time()

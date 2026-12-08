@@ -9,7 +9,6 @@ class DeviceCredentialsDetailViewTest(BaseTestCase):
         "tenant.yaml",
         "roles_permissions.yaml",
         "users.yaml",
-        "customer.yaml",
         "room.yaml",
         "device_profile.yaml",
         "device.yaml",

@@ -23,7 +23,6 @@ class AlarmTestCase(TestCase):
     fixtures = (
         "tenant_profile.yaml",
         "tenant.yaml",
-        "customer.yaml",
         "room.yaml",
         "device_profile.yaml",
         "device.yaml",

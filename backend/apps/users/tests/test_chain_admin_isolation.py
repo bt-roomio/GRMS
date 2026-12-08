@@ -44,6 +44,23 @@ class ChainAdminIsolationTest(BaseTestCase):
         self.assertEqual(response.status_code, 404)
         self.assertEqual(User.objects.get(pk=self.outsider.pk).email, self.outsider.email)
 
+    def test_cannot_delete_a_hotel_less_account_outside_the_chain(self):
+        """A chain admin has no tenant; `tenant_id=None` must not reach other chains' admins."""
+        provision_tenant_group(title="Rival", email="rival@admin.uz", password="password")
+        rival = User.objects.get(email="rival@admin.uz")
+
+        url = reverse("users:users-detail", kwargs={"pk": rival.pk})
+        self.assertEqual(self.delete(url).status_code, 404)
+        self.assertTrue(User.objects.get(pk=rival.pk).is_active)
+
+    def test_can_delete_a_user_inside_the_chain(self):
+        insider = User.objects.filter(tenant_id=TENANT_ID, is_active=True).first()
+        assert insider is not None
+
+        url = reverse("users:users-detail", kwargs={"pk": insider.pk})
+        self.assertEqual(self.delete(url).status_code, 200)
+        self.assertFalse(User.objects.get(pk=insider.pk).is_active)
+
     def test_can_read_a_user_inside_the_chain(self):
         insider = User.objects.filter(tenant_id=TENANT_ID, is_active=True).first()
         assert insider is not None

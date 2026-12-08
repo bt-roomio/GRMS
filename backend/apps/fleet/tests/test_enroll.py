@@ -1,8 +1,9 @@
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
-from core.utils.get_time import get_mil_sec
 from fleet.models import FleetAuditLog, FleetNode
 from fleet.netbird.exceptions import NetBirdAPIError, NetBirdUnavailable
 from fleet.tests.factories import create_gateway
@@ -49,13 +50,13 @@ class TokenLifecycleTest(NodeTestCase):
     def test_issuing_a_token_records_an_audit_entry(self):
         issue_install_token(self.node)
         self.assertTrue(self.node.install_token)
-        self.assertGreater(self.node.token_expires_at, get_mil_sec())
+        self.assertGreater(self.node.token_expires_at, timezone.now())
         self.assertTrue(FleetAuditLog.objects.filter(node=self.node, action=FleetAuditLog.ACTION.TOKEN_ISSUED).exists())
 
     def test_link_never_outlives_the_setup_key(self):
         """A 24h link handing out a 1h key would be a link that mostly 410s."""
         issue_install_token(self.node)
-        self.assertLessEqual(self.node.token_expires_at - get_mil_sec(), 3600 * 1000)
+        self.assertLessEqual(self.node.token_expires_at - timezone.now(), timedelta(hours=1))
 
     def test_reissuing_invalidates_the_previous_link(self):
         self.node.netbird_setup_key = "K"
@@ -75,16 +76,16 @@ class TokenLifecycleTest(NodeTestCase):
         with self.assertRaises(EnrollmentError):
             verify_install_token(self.node, "not-the-token")
 
-        self.node.token_used_at = get_mil_sec()
+        self.node.token_used_at = timezone.now()
         with self.assertRaises(EnrollmentError):
             verify_install_token(self.node, self.node.install_token)
 
         self.node.token_used_at = None
-        self.node.token_expires_at = get_mil_sec() - 1000
+        self.node.token_expires_at = timezone.now() - timedelta(seconds=1)
         with self.assertRaises(EnrollmentError):
             verify_install_token(self.node, self.node.install_token)
 
-        self.node.token_expires_at = get_mil_sec() + 1000
+        self.node.token_expires_at = timezone.now() + timedelta(seconds=1)
         self.node.netbird_setup_key = None
         with self.assertRaises(EnrollmentError):
             verify_install_token(self.node, self.node.install_token)
@@ -278,7 +279,7 @@ class InstallEndpointTest(NodeTestCase):
         self.assertEqual(wrong.content, unknown.content)
 
     def test_expired_token_is_rejected(self):
-        FleetNode.objects.filter(pk=self.node.pk).update(token_expires_at=get_mil_sec() - 1)
+        FleetNode.objects.filter(pk=self.node.pk).update(token_expires_at=timezone.now() - timedelta(seconds=1))
         self.assertEqual(self.client.get(self.url()).status_code, 410)
 
     @override_settings(FLEET_SSH_PUBLIC_KEY="")

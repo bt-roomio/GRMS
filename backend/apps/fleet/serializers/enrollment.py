@@ -9,4 +9,4 @@ class InstallCommandSerializer(serializers.Serializer):
         read_only=True,
         help_text="True when an existing peer and its setup key were deleted to make room for this one.",
     )
-    expires_at = serializers.IntegerField(read_only=True)
+    expires_at = serializers.DateTimeField(read_only=True)

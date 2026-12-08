@@ -26,7 +26,7 @@ class UserTest(BaseTestCase):
         self.assertEqual(response.data["results"][0]["first_name"], "Angelina")
         self.assertEqual(response.data["results"][0]["last_name"], "Jolie")
         self.assertEqual(response.data["results"][0]["email"], "angelina@gmail.com")
-        self.assertEqual(response.data["results"][0]["additional_info"], None)
+        self.assertEqual(response.data["results"][0]["additional_info"], {})
         self.assertEqual(response.data["results"][0]["phone"], "+999987654321")
         self.assertEqual(response.data["results"][0]["date_joined"], "2025-01-01T00:00:00Z")
         self.assertEqual(str(response.data["results"][0]["tenant"]), "ac73203f-e25f-4baa-a5c7-a4c9585f5bbc")

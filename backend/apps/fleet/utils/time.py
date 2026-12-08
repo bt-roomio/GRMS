@@ -1,17 +1,11 @@
-from django.utils.dateparse import parse_datetime
+from datetime import datetime
+
+from core.utils.date import to_datetime
 
 
-def to_mil_sec(value):
-    """
-    NetBird timestamps are RFC3339 strings; the rest of GRMS stores Unix epoch
-    in milliseconds. Returns None for anything unparseable.
-    """
-    if value in (None, ""):
+def parse_peer_time(value) -> datetime | None:
+    """A NetBird timestamp (RFC 3339, naive taken as UTC) as an aware datetime; ``None`` if unparseable."""
+    try:
+        return to_datetime(value)
+    except (TypeError, ValueError, OverflowError):
         return None
-    if isinstance(value, (int, float)):
-        return int(value)
-
-    parsed = parse_datetime(str(value))
-    if parsed is None:
-        return None
-    return int(parsed.timestamp() * 1000)

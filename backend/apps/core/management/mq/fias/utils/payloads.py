@@ -2,7 +2,7 @@ import logging
 
 from access_manager.models import TypeChoices
 from core.management.mq.fias.utils.guests import override_checkout_time
-from core.utils.date import unix_to_datetime
+from core.utils.date import datetime_to_unix, unix_to_datetime
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +47,9 @@ def build_card_holder_details(holder_type, holder, card_uid):
             "guestFirstName": holder.lastname or "",
             "guestTitle": holder.title or "",
             "pmsRegNum": additional_info.get("pms_reg_num", ""),
-            "arrivalDateTS": holder.check_in,
-            "departureDateTS": holder.check_out,
+            # The FIAS protocol takes Unix seconds.
+            "arrivalDateTS": datetime_to_unix(holder.check_in) if holder.check_in else None,
+            "departureDateTS": datetime_to_unix(holder.check_out) if holder.check_out else None,
             "guestLanguage": holder.language or "",
             "roomShare": additional_info.get("roomshare", ""),
             "nopost": additional_info.get("no_post", ""),

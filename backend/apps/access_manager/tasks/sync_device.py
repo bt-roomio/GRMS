@@ -47,8 +47,16 @@ def sync_device_card_group(device_id, cards, access, is_pwd=False, source=None, 
                     break
     finally:
         cache.delete(sync_lock_key(device_id, access, is_pwd))
-        logger.info("Sync group done: device=%s access=%s is_pwd=%s cards=%d ok=%d failed=%d took=%.1fs", device_id,
-                    access, is_pwd, len(cards), ok, failed, time.monotonic() - started)
+        logger.info(
+            "Sync group done: device=%s access=%s is_pwd=%s cards=%d ok=%d failed=%d took=%.1fs",
+            device_id,
+            access,
+            is_pwd,
+            len(cards),
+            ok,
+            failed,
+            time.monotonic() - started,
+        )
 
 
 @shared_task(autoretry_for=(Exception,), retry_kwargs={"max_retries": 3, "countdown": 60})
@@ -118,8 +126,14 @@ def sync_devices_task(tenant_id=None, ids=None, device_ids=None, user_id=None):
             dispatched += 1
 
         skipped = len(grouped) - dispatched
-        logger.info("Sync run: rows=%d online_rows=%d groups=%d dispatched=%d skipped_in_flight=%d",
-                    len(need_sync_objects), len(connected_objects), len(grouped), dispatched, skipped)
+        logger.info(
+            "Sync run: rows=%d online_rows=%d groups=%d dispatched=%d skipped_in_flight=%d",
+            len(need_sync_objects),
+            len(connected_objects),
+            len(grouped),
+            dispatched,
+            skipped,
+        )
         return {"success": True, "dispatched": dispatched, "skipped_in_flight": skipped}
 
     except Exception as e:

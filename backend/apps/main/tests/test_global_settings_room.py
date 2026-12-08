@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from django.contrib.auth import authenticate
 from django.urls import reverse
@@ -13,6 +13,8 @@ from shuttle.models import AttributeKv
 TENANT_ID = "28c81921-f78e-4864-87d2-cec674f19d1c"
 TENANT_2_ID = "ac73203f-e25f-4baa-a5c7-a4c9585f5bbc"
 NON_EXISTENT_ID = "11111111-1111-1111-1111-111111111111"
+# Devices are ordered by created_at; tests give it as seconds after this moment.
+CREATED_BASE = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 class GlobalSettingsRoomTest(BaseTestCase):
@@ -35,15 +37,13 @@ class GlobalSettingsRoomTest(BaseTestCase):
             self.create_device(f"Base-{room.number}", room, created_at=100)
 
     def create_device(self, name, room, created_at, **kwargs):
-        return Device.objects.create(
-            name=name,
-            type="DEFAULT",
-            tenant_id=TENANT_ID,
-            device_profile=self.profile,
-            room=room,
-            created_at=created_at,
-            **kwargs,
+        device = Device.objects.create(
+            name=name, type="DEFAULT", tenant_id=TENANT_ID, device_profile=self.profile, room=room, **kwargs
         )
+        # created_at is auto_now_add, so it can only be set after the insert.
+        device.created_at = CREATED_BASE + timedelta(seconds=created_at)
+        Device.objects.filter(pk=device.pk).update(created_at=device.created_at)
+        return device
 
     def fetch(self, room_types=None, blocks=None):
         params = {}
@@ -202,14 +202,14 @@ class GlobalSettingsRoomTest(BaseTestCase):
     def test_template_up_to_date(self):
         template = GlobalSettingsTemplate.objects.create(name="Default", tenant_id=TENANT_ID)
         device = self.create_device("RCU-101", self.room_101, created_at=1)
-        self.apply_template_id(device, template.id, ts=int(template.config_updated_at.timestamp() * 1000) + 1)
+        self.apply_template_id(device, template.id, ts=template.config_updated_at + timedelta(milliseconds=1))
 
         self.assertEqual(self.template_of_101(), {"id": template.id, "name": "Default", "status": "up_to_date"})
 
     def test_template_outdated_after_config_change(self):
         template = GlobalSettingsTemplate.objects.create(name="Default", tenant_id=TENANT_ID)
         device = self.create_device("RCU-101", self.room_101, created_at=1)
-        self.apply_template_id(device, template.id, ts=int(template.config_updated_at.timestamp() * 1000))
+        self.apply_template_id(device, template.id, ts=template.config_updated_at)
         template.config_updated_at += timedelta(seconds=1)
         template.save()
 
@@ -221,14 +221,14 @@ class GlobalSettingsRoomTest(BaseTestCase):
         for template_id in (NON_EXISTENT_ID, foreign.id, "not-a-uuid"):
             with self.subTest(template_id=template_id):
                 AttributeKv.objects.filter(entity=device).delete()
-                self.apply_template_id(device, template_id, ts=1)
+                self.apply_template_id(device, template_id, ts=timezone.now())
                 self.assertEqual(self.template_of_101(), {"id": str(template_id), "name": None, "status": "deleted"})
 
     def test_template_is_taken_from_the_shown_device(self):
         template = GlobalSettingsTemplate.objects.create(name="Default", tenant_id=TENANT_ID)
         other = self.create_device("Lock-101", self.room_101, created_at=2)
         self.create_device("RCU-101", self.room_101, created_at=1)
-        self.apply_template_id(other, template.id, ts=int(timezone.now().timestamp() * 1000))
+        self.apply_template_id(other, template.id, ts=timezone.now())
 
         self.assertIsNone(self.template_of_101())
 

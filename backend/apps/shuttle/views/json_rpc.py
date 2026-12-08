@@ -7,7 +7,7 @@ from django.conf import settings
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
+from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
 from core.utils.helpers import b_encode, compress_data, read_binary
 from core.utils.permission import check_perms
 from main.models import Device
@@ -87,7 +87,10 @@ def prepare_mqtt_request(device, method, params, timeout):
 
     logger.info(message)
     channel = connect_to_rabbitmq()
-    send_to_rabbitmq(channel, message)
+    try:
+        send_to_rabbitmq(channel, message)
+    finally:
+        close_rabbitmq(channel)
     start_time = 0
 
     while start_time < timeout:

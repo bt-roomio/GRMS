@@ -74,7 +74,7 @@ def get_cached_attributes(
     Returns:
         dict with attributes, or None if the cache is empty
         Format: {
-            "active": {"bool_v": True, "last_update_ts": 123, ...},
+            "active": {"bool_v": True, "last_update_ts": "2026-01-01T00:00:00+00:00", ...},
             "lastActivityTime": {"long_v": 123, ...}
         }
     """
