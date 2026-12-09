@@ -35,9 +35,11 @@ Docker Engine with API ≥ 1.44 on the hosts), and the `mqtt-broker`, `grms_fron
 1. Update `deploy/` on the server (git pull). **After that, `make up-infra`, `make up-app` and
    `make up-all` fail** with `external volume "grms_pg18_data" not found` until steps 3 and 4 are
    done. This is a safeguard: without it `up` would start an empty database and `entrypoint.sh`
-   would run the migrations on it. Running containers are not affected. Single services start
-   with `make up s=<service>`, and the CI deploy (`make deploy-backend`, which uses `--no-deps`)
-   works as before.
+   would run the migrations on it. Running containers are not affected. `--no-deps` does not
+   help: compose still checks the volumes of every service in `depends_on`. So nothing that
+   depends on `postgres` or `rabbitmq` can be recreated either: `pgbouncer`, the application,
+   `make deploy-backend` and the CI deploy. `proxy`, `letsencrypt`, `redis` and `redis-broker`
+   can. Do not run a CI deploy until step 4 is done.
 2. Take a fresh backup: `./make_backup.sh`. Disable the nightly backup cron for steps 3–4.
    **Check the backend image.** If the application runs a tag passed in the shell
    (`BACKEND_IMAGE_TAG=... make up ...`) while `.env` says another one, `make up s="..."` after
@@ -47,16 +49,18 @@ Docker Engine with API ≥ 1.44 on the hosts), and the `mqtt-broker`, `grms_fron
 3. Run every command below from `deploy/`. On production servers add `ENV=prod`. Run the scripts
    as a user with docker access; the default work directory under `/var/backups` needs `sudo -E`.
 
-Until **both** steps 3 and 4 are done, `make up-iot` / `up-app` / `up-all` fail on the external
-volume that does not exist yet. So after each script, start only the services it stopped, with
-`make up s="..."` (`--no-deps`). The scripts print that command at the end. Steps 3 and 4 can run
-in either order.
+**Run steps 3 and 4 in one window, one right after the other, and start the application only
+after both.** Every application service depends on `pgbouncer` → `postgres` and on `rabbitmq`, so
+its `make up` fails while either new volume is missing (found on production: after step 3 alone
+the application could not be started). Step 3 goes first: it drains the queues through
+`mq-async`/`pms-handler`, which step 4 stops. After step 4 start `pgbouncer`, then the services
+both scripts stopped (they print the lists).
 
 ## Step 1. No downtime: PgBouncer, nginx-proxy, monitoring
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml pull pgbouncer proxy letsencrypt
-make up s="pgbouncer proxy letsencrypt" ENV=prod   # restarting pgbouncer = a one-second reconnect
+make up s="proxy letsencrypt" ENV=prod             # pgbouncer is recreated after step 4
 
 cd monitoring
 make pull                                          # pull the images first, while Grafana runs
@@ -83,7 +87,14 @@ docker stop redis-broker                           # the AOF is flushed on stop,
 docker run --rm -v roomio_redis_broker_data:/d -v "$PWD":/b alpine tar czf /b/redis-broker-7.tgz -C /d .
 make up s="redis redis-broker" ENV=prod
 make ps   # both healthy, celery-* reconnected: make logs s=celery-default
+docker exec celery-default celery -A config inspect ping -t 10    # every worker answers
+docker exec redis-broker sh -c 'for q in critical default low realtime; do redis-cli llen $q; done'
 ```
+
+On production the `default`, `low` and `realtime` workers logged "Connected to redis://" after the
+restart but took no tasks (the queues kept growing, `inspect ping` got no answer from them). Restart
+them: `docker restart celery-default celery-low celery-realtime` (a restart, not `make up`, which
+would fail on the volumes until step 4).
 
 The cache (`redis`) is not persisted; Redis 8 reads the Celery queues (`redis-broker`, AOF) in
 place. Redis 7 cannot read the Redis 8 format back. Rollback: the `redis:7-alpine` tag, and
@@ -99,8 +110,7 @@ bindings, policies), starts 4.4 on a new volume `grms_rabbitmq4_data` and import
 ```bash
 ENV=prod scripts/rabbitmq-upgrade-4.sh preflight   # no downtime: reads 3.13, pulls the image
 ENV=prod scripts/rabbitmq-upgrade-4.sh migrate
-make up s="<stopped services>" ENV=prod            # the script prints the exact command at the end
-make logs s=mq-async                               # reconnected; same for pms-handler, mqtt
+# the application stays down: go on with step 4 right away
 ```
 
 What `migrate` does:
@@ -144,7 +154,9 @@ arrived on 4.4 are lost by the rollback.
 ```bash
 ENV=prod scripts/pg-upgrade-18.sh preflight        # no downtime: sizes, roles, catalog, disk space, pulls the images
 ENV=prod scripts/pg-upgrade-18.sh migrate          # optionally WORK_DIR=/big/disk JOBS=4
-make up s="<stopped services>" ENV=prod            # the script prints the exact command at the end
+make up s="pgbouncer" ENV=prod
+make up s="<services stopped by steps 3 and 4>" ENV=prod   # both scripts print their lists
+make logs s=mq-async                               # reconnected; same for pms-handler, mqtt
 ```
 
 **Production needs one fix before `migrate`.** Its TimescaleDB catalog records version 2.20.3
@@ -230,6 +242,15 @@ On a host without data, run `make init-volumes` once: it creates `grms_pg18_data
 refuses to run. Then either migrate the data with the same scripts (without `ENV`), or start with
 empty volumes: `make init-volumes FORCE=1`. On a host that is already migrated it only reports
 that the volumes exist.
+
+## Production upgrade (9 December 2026)
+
+Done with these scripts in the order above. Downtime 14 minutes (18:21–18:35), of which 5 were
+the RabbitMQ drain timeout: `/attributes` held 2 unacknowledged messages that never cleared (they
+stay in the 3.13 volume). The PostgreSQL migrate took 6.5 minutes with `JOBS=3` (dump 517 MB):
+98 tables identical, verification passed. Two problems came up and are fixed above: `make up`
+of single services fails until both steps are done, and the Celery workers needed a restart after
+Redis 8.
 
 ## What the rehearsal covered
 

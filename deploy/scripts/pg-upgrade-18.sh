@@ -493,7 +493,7 @@ migrate() {
   trap - EXIT
   log "PostgreSQL 18 is ready. The application is still stopped; start it with:"
   print_start_command
-  echo "(only the stopped services, --no-deps: make up-iot fails while the RabbitMQ upgrade is pending)"
+  echo "(they also depend on rabbitmq: if the RabbitMQ upgrade is pending, do it before this command, see UPGRADE.md)"
   echo "PostgreSQL 16 data: volume ${old_volume} (rollback: UPGRADE.md). Dump: ${WORK_DIR}"
 }
 

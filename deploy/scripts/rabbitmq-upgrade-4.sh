@@ -316,7 +316,7 @@ migrate() {
   trap - EXIT
   log "RabbitMQ 4 is ready. Start the application with:"
   print_start_command
-  echo "(only the stopped services, --no-deps: make up-iot fails while the PostgreSQL upgrade is pending)"
+  echo "(they also depend on postgres: if the PostgreSQL upgrade is pending, do it before this command, see UPGRADE.md)"
   echo "Then check that mq-async/pms-handler/mqtt-broker reconnect: make logs s=mq-async"
   echo "3.13 data: volume ${old_volume} (rollback: UPGRADE.md). Definitions: ${WORK_DIR}"
 }
