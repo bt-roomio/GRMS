@@ -193,6 +193,7 @@ ps:
 PG_VOLUME     = grms_pg18_data
 RABBIT_VOLUME = grms_rabbitmq4_data
 
+# One shell, so that "already exist" really ends the recipe.
 init-volumes:
 	@if docker volume inspect $(PG_VOLUME) $(RABBIT_VOLUME) >/dev/null 2>&1; then \
 	  echo "$(PG_VOLUME), $(RABBIT_VOLUME): exist"; exit 0; \
@@ -202,8 +203,8 @@ init-volumes:
 	  echo "Old data volumes found: $$old"; \
 	  echo "Migrate them with the scripts in UPGRADE.md instead (FORCE=1 to create empty volumes anyway)."; \
 	  exit 1; \
-	fi
-	@for v in $(PG_VOLUME) $(RABBIT_VOLUME); do \
+	fi; \
+	for v in $(PG_VOLUME) $(RABBIT_VOLUME); do \
 	  if docker volume inspect $$v >/dev/null 2>&1; then echo "$$v: exists"; \
 	  else docker volume create $$v >/dev/null && echo "$$v: created"; fi; \
 	done

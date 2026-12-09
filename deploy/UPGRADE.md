@@ -39,6 +39,11 @@ Docker Engine with API ≥ 1.44 on the hosts), and the `mqtt-broker`, `grms_fron
    with `make up s=<service>`, and the CI deploy (`make deploy-backend`, which uses `--no-deps`)
    works as before.
 2. Take a fresh backup: `./make_backup.sh`. Disable the nightly backup cron for steps 3–4.
+   **Check the backend image.** If the application runs a tag passed in the shell
+   (`BACKEND_IMAGE_TAG=... make up ...`) while `.env` says another one, `make up s="..."` after
+   steps 3–4 recreates the services from the `.env` tag. The scripts compare the running image with
+   the configured one, warn in `preflight` and print the start command with the right
+   `BACKEND_IMAGE_TAG=`. Better still, put the running tag into `.env` before you start.
 3. Run every command below from `deploy/`. On production servers add `ENV=prod`. Run the scripts
    as a user with docker access; the default work directory under `/var/backups` needs `sudo -E`.
 
@@ -92,7 +97,7 @@ it drains the queues, exports the definitions (vhosts, users, permissions, queue
 bindings, policies), starts 4.4 on a new volume `grms_rabbitmq4_data` and imports them there.
 
 ```bash
-scripts/rabbitmq-upgrade-4.sh preflight            # no downtime: reads 3.13, pulls the image
+ENV=prod scripts/rabbitmq-upgrade-4.sh preflight   # no downtime: reads 3.13, pulls the image
 ENV=prod scripts/rabbitmq-upgrade-4.sh migrate
 make up s="<stopped services>" ENV=prod            # the script prints the exact command at the end
 make logs s=mq-async                               # reconnected; same for pms-handler, mqtt
@@ -137,10 +142,27 @@ arrived on 4.4 are lost by the rollback.
 ## Step 4. PostgreSQL 16 → 18 (downtime for the dump/restore)
 
 ```bash
-scripts/pg-upgrade-18.sh preflight                 # no downtime: sizes, roles, disk space, pulls the images
+ENV=prod scripts/pg-upgrade-18.sh preflight        # no downtime: sizes, roles, catalog, disk space, pulls the images
 ENV=prod scripts/pg-upgrade-18.sh migrate          # optionally WORK_DIR=/big/disk JOBS=4
 make up s="<stopped services>" ENV=prod            # the script prints the exact command at the end
 ```
+
+**Production needs one fix before `migrate`.** Its TimescaleDB catalog records version 2.20.3
+while the extension is 2.21.0 (`_timescaledb_catalog.metadata`, key `timescaledb_version`): the
+database was once restored from a 2.20.3 dump, and that `timescaledb_post_restore()` failed on the
+same mismatch. `ALTER EXTENSION timescaledb UPDATE` refuses such a catalog ("catalog version
+mismatch"), so `migrate` would stop at step 2, in the middle of the downtime. `preflight` reports
+it and prints the fix. It touches one row, no downtime needed, on 16:
+
+```sql
+UPDATE _timescaledb_catalog.metadata SET value = '2.21.0' WHERE key = 'timescaledb_version';
+```
+
+The catalog tables already have the 2.21.0 layout (`CREATE EXTENSION` made them on that restore,
+and production has run on them since); only the version row came from the old dump.
+
+If the cluster holds databases besides `POSTGRES_DB`, `preflight` stops: they are not migrated.
+`SKIP_OTHER_DBS=1` goes on anyway; they stay in the 16 volume.
 
 What `migrate` does:
 
@@ -211,7 +233,31 @@ that the volumes exist.
 
 ## What the rehearsal covered
 
-A copy of this stack in an isolated VM (colima, Docker 29.5, Compose 5.8, `ENV=prod`):
+**On a copy of the production data (9 December 2026, an isolated stack on the production host).**
+`roomio_db` copied from production with `pg_dump` (2.2 GB, `shuttle_ts_kv` 302 chunks, 220
+compressed), the production RabbitMQ topology (8 durable queues, without users) plus a test
+exchange, binding, transient queue and a persistent message in `fromGRMS`:
+
+- `pg-upgrade-18.sh migrate` stopped at step 2 on the catalog version (above). This is what found
+  it. After the fix the re-run resumed from the 16 volume and passed: 98 tables with identical row
+  counts, hypertables, jobs and sequences identical, no `ts_insert_blocker` on chunks, no invalid
+  indexes. About 8 minutes with `JOBS=2` under the stand's 640M limit (dump 517 MB).
+- The prod backend image (`refactor-c08e9ffc`) through PgBouncer 1.26.1 on PG18: `migrate --check`
+  clean, `manage.py check` clean, all 69 models queried through the ORM, reads from compressed and
+  plain chunks, inserts into a compressed and the current chunk. `run_job` of the compression policy
+  works.
+- Redis 8.12.1 read the broker AOF of Redis 7; cache, channel layer (uuidjson) and the Celery
+  broker work.
+- `rabbitmq-upgrade-4.sh migrate`: the topology matched, the message without a consumer stayed in
+  the 3.13 volume, the transient queue came over with its binding (allowed by `20-grms.conf`).
+  pika (passive declare of the 8 queues, publish/get) and aio-pika (`set_qos`, declare, consume)
+  work on 4.4.
+- Rollback: the 16 volume starts on `2.32.2-pg16` with the data in place.
+- On production itself (read-only): no global QoS, no transient queues, no deprecated features,
+  no `ALTER DATABASE`/`ALTER SYSTEM` settings; `rabbitmq_federation` is enabled on 3.13 but has no
+  upstreams, so 4.4 does not need it.
+
+**Earlier, on a synthetic copy** of this stack in an isolated VM (colima, Docker 29.5, Compose 5.8, `ENV=prod`):
 
 - PG16 + TimescaleDB 2.21 with the schema from the real Django migrations, 2 million rows in
   `shuttle_ts_kv` (61 chunks, 30 compressed), card logs. After `migrate`, all 82 tables,

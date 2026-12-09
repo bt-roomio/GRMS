@@ -16,6 +16,8 @@
 #                     needs about the database size free
 #   JOBS=4            parallel pg_dump / pg_restore / vacuumdb jobs
 #   ASSUME_YES=1      skip the confirmation prompt
+#   SKIP_OTHER_DBS=1  go on although the cluster has databases besides POSTGRES_DB (they are
+#                     not migrated and stay in the PostgreSQL 16 volume)
 #
 # A failed migrate can be started again: it picks the PostgreSQL 16 volume up from
 # WORK_DIR/old_volume and redoes the dump. If it got as far as creating the 18 volume,
@@ -25,6 +27,9 @@ set -euo pipefail
 
 DEPLOY_DIR="$(cd "$(dirname "$(realpath "$0")")/.." && pwd)"
 cd "${DEPLOY_DIR}"
+
+log() { printf '\n[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
+die() { printf '\n[ERROR] %s\n' "$*" >&2; exit 1; }
 
 ENV="${ENV:-dev}"
 WORK_DIR="${WORK_DIR:-/var/backups/grms-pg18-upgrade}"
@@ -52,11 +57,30 @@ fi
 
 # --- helpers -----------------------------------------------------------------
 
-log() { printf '\n[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
-die() { printf '\n[ERROR] %s\n' "$*" >&2; exit 1; }
-
 get_env() {
   grep -m1 "^${1}=" .env | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | tr -d "'\""
+}
+
+# The backend image may differ from what compose would pick now: production can run a tag passed
+# in the shell (BACKEND_IMAGE_TAG=...) while .env still says another one, and `make up` of the
+# stopped services would then recreate them from the wrong image. Sets START_ENV to the prefix
+# that keeps the running image, and warns when it cannot be derived.
+START_ENV=""
+detect_backend_image() {
+  local cid running configured
+  cid="$("${COMPOSE[@]}" ps -aq backend 2>/dev/null | head -1)"
+  [[ -n "${cid}" ]] || return 0
+  running="$(docker inspect -f '{{.Config.Image}}' "${cid}")"
+  configured="$("${COMPOSE[@]}" config 2>/dev/null |
+    awk '/^  [A-Za-z0-9_.-]+:$/ {svc = $1} svc == "backend:" && $1 == "image:" {print $2; exit}')"
+  [[ -n "${configured}" && "${running}" != "${configured}" ]] || return 0
+  echo "[WARN] backend runs ${running}, but compose would start ${configured}"
+  if [[ "${running%:*}" == "${configured%:*}" ]]; then
+    START_ENV="BACKEND_IMAGE_TAG=${running##*:} "
+    echo "       start the application with ${START_ENV}(printed at the end)"
+  else
+    echo "       set the image variable to ${running} before starting the application"
+  fi
 }
 
 [[ -f .env ]] || die "deploy/.env not found"
@@ -101,6 +125,10 @@ set_scram_password() {
 SET password_encryption = 'scram-sha-256';
 ALTER ROLE :"user" PASSWORD :'pw';
 SQL
+}
+
+print_start_command() {
+  echo "  ${START_ENV}make up s=\"${WRITERS[*]}\"$([[ "${ENV}" == "prod" ]] && echo " ENV=prod")"
 }
 
 confirm() {
@@ -187,9 +215,30 @@ preflight() {
   others="$(psql_in "${CONTAINER}" postgres -At -c "
     SELECT string_agg(datname, ' ') FROM pg_database
      WHERE NOT datistemplate AND datname NOT IN ('postgres', '${PG_DB}');")"
-  if [[ -n "${others}" ]]; then
+  if [[ -n "${others}" && "${SKIP_OTHER_DBS:-}" == "1" ]]; then
+    echo "[INFO] other databases are NOT migrated (SKIP_OTHER_DBS=1), they stay in the 16 volume: ${others}"
+  elif [[ -n "${others}" ]]; then
     echo "[WARN] other databases are NOT migrated: ${others}"
+    echo "       they would stay in the 16 volume only; SKIP_OTHER_DBS=1 to go on anyway"
     problems=$((problems + 1))
+  fi
+
+  # A database restored from an older TimescaleDB's dump keeps that version in the catalog
+  # metadata (the restore copies the row, and timescaledb_post_restore() then fails on it).
+  # ALTER EXTENSION timescaledb UPDATE refuses such a catalog with "catalog version mismatch",
+  # and so would migrate in step 2, in the middle of the downtime.
+  log "TimescaleDB catalog version"
+  local catalog
+  catalog="$(psql_in "${CONTAINER}" "${PG_DB}" -At -c "
+    SELECT value FROM _timescaledb_catalog.metadata WHERE key = 'timescaledb_version';")"
+  if [[ "${catalog}" != "${ts_version}" ]]; then
+    echo "[WARN] the catalog says ${catalog}, the extension is ${ts_version}: ALTER EXTENSION UPDATE would fail."
+    echo "       The tables already have the ${ts_version} layout (CREATE EXTENSION made them); only the"
+    echo "       version row came from an old dump. Fix it on 16, no downtime needed:"
+    echo "       UPDATE _timescaledb_catalog.metadata SET value = '${ts_version}' WHERE key = 'timescaledb_version';"
+    problems=$((problems + 1))
+  else
+    echo "${catalog} (matches the extension)"
   fi
 
   log "Extensions in ${PG_DB}"
@@ -212,6 +261,31 @@ preflight() {
     echo "[WARN] login roles with md5 passwords would be locked out on 18: ${md5_roles}"
     problems=$((problems + 1))
   fi
+
+  # pg_dump without --create does not carry ALTER DATABASE ... SET or ALTER ROLE ... IN DATABASE,
+  # and the new volume starts with an empty postgresql.auto.conf (ALTER SYSTEM). Server settings
+  # belong in the compose `command`; anything listed here would be silently dropped.
+  log "Settings the dump does not carry over"
+  local lost
+  lost="$(psql_in "${CONTAINER}" "${PG_DB}" -At -F ' ' -c "
+    SELECT 'ALTER DATABASE/ROLE IN DATABASE: ' || d.datname || coalesce(' role ' || r.rolname, '')
+           || ' ' || array_to_string(s.setconfig, ', ')
+      FROM pg_db_role_setting s
+      JOIN pg_database d ON d.oid = s.setdatabase
+      LEFT JOIN pg_roles r ON r.oid = s.setrole
+    UNION ALL
+    SELECT 'ALTER SYSTEM: ' || name || ' = ' || setting
+      FROM pg_file_settings WHERE sourcefile LIKE '%postgresql.auto.conf';")"
+  if [[ -n "${lost}" ]]; then
+    echo "[WARN] not carried over to 18; move them into the compose command or re-apply them after migrate:"
+    echo "${lost}"
+    problems=$((problems + 1))
+  else
+    echo "none"
+  fi
+
+  log "Backend image"
+  detect_backend_image
 
   log "Hypertables and TimescaleDB jobs"
   psql_in "${CONTAINER}" "${PG_DB}" -c "
@@ -297,6 +371,7 @@ migrate() {
       die "${NEW_VOLUME} exists from the failed run. If nothing but this script wrote to it, re-run with DISCARD_NEW_VOLUME=1"
     fi
     echo "Resuming a failed run from PostgreSQL 16 volume ${old_volume}."
+    detect_backend_image
   else
     die "no PostgreSQL 16 container '${CONTAINER}' and no ${WORK_DIR}/old_volume from a previous run"
   fi
@@ -352,7 +427,8 @@ migrate() {
   pg_tool pg_dumpall -h "${TMP_OLD}" -U "${PG_USER}" --roles-only -f /work/roles.sql
   pg_tool pg_dump -h "${TMP_OLD}" -U "${PG_USER}" -d "${PG_DB}" -Fd -j "${JOBS}" -f /work/db.dump \
     2> >(tee "${WORK_DIR}/dump.log" >&2)
-  du -sh "${WORK_DIR}/db.dump"
+  # pg_dump -Fd made the directory as root with mode 0700: read it the same way
+  pg_tool du -sh /work/db.dump
 
   log "5/9 Stopping PostgreSQL 16 (volume ${old_volume} stays as it is)"
   docker stop "${TMP_OLD}" >/dev/null
@@ -370,6 +446,10 @@ migrate() {
   # carry over its attributes and password hash.
   grep -v -x -e "CREATE ROLE ${PG_USER};" -e "CREATE ROLE \"${PG_USER}\";" "${WORK_DIR}/roles.sql" |
     docker exec -i "${CONTAINER}" psql -X -U "${PG_USER}" -d postgres -q 2>&1 | tee "${WORK_DIR}/roles.log"
+  # Not ON_ERROR_STOP (a role that already exists is fine), but a failure must not go unnoticed.
+  if grep -q "ERROR" "${WORK_DIR}/roles.log"; then
+    echo "[WARN] errors while creating the roles (${WORK_DIR}/roles.log): check them after the migration"
+  fi
   set_scram_password "${CONTAINER}"
 
   log "8/9 Restore (timescaledb_pre_restore / pg_restore / timescaledb_post_restore)"
@@ -409,7 +489,7 @@ migrate() {
 
   trap - EXIT
   log "PostgreSQL 18 is ready. The application is still stopped; start it with:"
-  echo "  make up s=\"${WRITERS[*]}\"$([[ "${ENV}" == "prod" ]] && echo " ENV=prod")"
+  print_start_command
   echo "(only the stopped services, --no-deps: make up-iot fails while the RabbitMQ upgrade is pending)"
   echo "PostgreSQL 16 data: volume ${old_volume} (rollback: UPGRADE.md). Dump: ${WORK_DIR}"
 }

@@ -23,6 +23,9 @@ set -euo pipefail
 DEPLOY_DIR="$(cd "$(dirname "$(realpath "$0")")/.." && pwd)"
 cd "${DEPLOY_DIR}"
 
+log() { printf '\n[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
+die() { printf '\n[ERROR] %s\n' "$*" >&2; exit 1; }
+
 ENV="${ENV:-dev}"
 WORK_DIR="${WORK_DIR:-/var/backups/grms-rabbitmq4-upgrade}"
 DRAIN_TIMEOUT="${DRAIN_TIMEOUT:-300}"
@@ -46,8 +49,31 @@ else
   COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.override.yml)
 fi
 
-log() { printf '\n[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
-die() { printf '\n[ERROR] %s\n' "$*" >&2; exit 1; }
+# The backend image may differ from what compose would pick now: production can run a tag passed
+# in the shell (BACKEND_IMAGE_TAG=...) while .env still says another one, and `make up` of the
+# stopped services would then recreate them from the wrong image. Sets START_ENV to the prefix
+# that keeps the running image, and warns when it cannot be derived.
+START_ENV=""
+detect_backend_image() {
+  local cid running configured
+  cid="$("${COMPOSE[@]}" ps -aq backend 2>/dev/null | head -1)"
+  [[ -n "${cid}" ]] || return 0
+  running="$(docker inspect -f '{{.Config.Image}}' "${cid}")"
+  configured="$("${COMPOSE[@]}" config 2>/dev/null |
+    awk '/^  [A-Za-z0-9_.-]+:$/ {svc = $1} svc == "backend:" && $1 == "image:" {print $2; exit}')"
+  [[ -n "${configured}" && "${running}" != "${configured}" ]] || return 0
+  echo "[WARN] backend runs ${running}, but compose would start ${configured}"
+  if [[ "${running%:*}" == "${configured%:*}" ]]; then
+    START_ENV="BACKEND_IMAGE_TAG=${running##*:} "
+    echo "       start the application with ${START_ENV}(printed at the end)"
+  else
+    echo "       set the image variable to ${running} before starting the application"
+  fi
+}
+
+print_start_command() {
+  echo "  ${START_ENV}make up s=\"${PRODUCERS[*]} ${CONSUMERS[*]}\"$([[ "${ENV}" == "prod" ]] && echo " ENV=prod")"
+}
 
 confirm() {
   [[ "${ASSUME_YES:-}" == "1" ]] && return 0
@@ -168,6 +194,9 @@ preflight() {
     echo "none: deprecated_features.permit.global_qos can go once the queues above show no transient ones either"
   fi
 
+  log "Backend image"
+  detect_backend_image
+
   log "Target volume"
   if docker volume inspect "${NEW_VOLUME}" >/dev/null 2>&1; then
     echo "[BLOCKER] ${NEW_VOLUME} already exists (a previous attempt?). Inspect it, then: docker volume rm ${NEW_VOLUME}"
@@ -214,6 +243,7 @@ drain() {
     echo "they stay in the 3.13 volume. Queues with 0 consumers belong to a stopped service"
     echo "(e.g. fromGRMS -> mqtt-broker: commands for devices sent during the window):"
     echo "${stranded}"
+    [[ "${ASSUME_YES:-}" == "1" ]] && echo "[WARN] ASSUME_YES=1: going on without these messages"
     confirm "Continue without these messages?"
   else
     echo "all queues are empty"
@@ -282,7 +312,7 @@ migrate() {
 
   trap - EXIT
   log "RabbitMQ 4 is ready. Start the application with:"
-  echo "  make up s=\"${PRODUCERS[*]} ${CONSUMERS[*]}\"$([[ "${ENV}" == "prod" ]] && echo " ENV=prod")"
+  print_start_command
   echo "(only the stopped services, --no-deps: make up-iot fails while the PostgreSQL upgrade is pending)"
   echo "Then check that mq-async/pms-handler/mqtt-broker reconnect: make logs s=mq-async"
   echo "3.13 data: volume ${old_volume} (rollback: UPGRADE.md). Definitions: ${WORK_DIR}"
