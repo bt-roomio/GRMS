@@ -68,11 +68,14 @@ get_env() {
 START_ENV=""
 detect_backend_image() {
   local cid running configured
-  cid="$("${COMPOSE[@]}" ps -aq backend 2>/dev/null | head -1)"
+  cid="$("${COMPOSE[@]}" ps -aq backend 2>/dev/null | awk 'NR == 1')"
   [[ -n "${cid}" ]] || return 0
   running="$(docker inspect -f '{{.Config.Image}}' "${cid}")"
+  # awk reads to the end: exiting early would SIGPIPE compose (its output is > 64K on production)
+  # and fail the pipeline under pipefail.
   configured="$("${COMPOSE[@]}" config 2>/dev/null |
-    awk '/^  [A-Za-z0-9_.-]+:$/ {svc = $1} svc == "backend:" && $1 == "image:" {print $2; exit}')"
+    awk '/^  [A-Za-z0-9_.-]+:$/ {svc = $1} svc == "backend:" && $1 == "image:" && img == "" {img = $2}
+         END {print img}')"
   [[ -n "${configured}" && "${running}" != "${configured}" ]] || return 0
   echo "[WARN] backend runs ${running}, but compose would start ${configured}"
   if [[ "${running%:*}" == "${configured%:*}" ]]; then
