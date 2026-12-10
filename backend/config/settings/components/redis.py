@@ -42,7 +42,9 @@ CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
-            "hosts": [(REDIS_HOST, REDIS_PORT)],
+            # socket_timeout=None: redis-py 8 defaults to 5 s, which aborts the 5 s BZPOPMIN that
+            # channels-redis blocks on while a consumer waits for messages (TimeoutError after 5 s idle)
+            "hosts": [{"address": f"redis://{REDIS_HOST}:{REDIS_PORT}", "socket_timeout": None}],
             "serializer_format": "uuidjson",
             "capacity": 5000,
             "expiry": 30,

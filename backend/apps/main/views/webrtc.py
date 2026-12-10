@@ -1,4 +1,5 @@
 import os
+from typing import Any
 
 import requests
 from django.conf import settings
@@ -68,6 +69,7 @@ class WebrtcAgentStatus(APIView):
         except requests.RequestException as e:
             return Response({"success": False, "error": f"Broker unreachable: {e}"}, status=500)
 
+        payload: dict[str, Any]
         try:
             payload = r.json()
         except ValueError:

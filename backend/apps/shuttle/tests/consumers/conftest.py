@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from typing import List, cast
+from typing import List
 
 import pytest
 from channels.testing import WebsocketCommunicator
@@ -31,7 +31,7 @@ def karina_token():
     if not user:
         return ""
 
-    refresh = cast(RefreshToken, RefreshToken.for_user(user))
+    refresh = RefreshToken.for_user(user)
     return refresh.access_token
 
 

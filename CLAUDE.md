@@ -8,7 +8,7 @@ GRMS (Guest Room Management System) is a Django-based IoT/smart hotel management
 
 ## Technology Stack
 
-- **Backend**: Django 5.0.4 with Django REST Framework
+- **Backend**: Django 5.2 LTS with Django REST Framework
 - **Package manager**: uv (`pyproject.toml` + `uv.lock`; there is no `requirements.txt`, generate one with `uv export --frozen --no-dev --no-hashes` if a tool needs it)
 - **Real-time**: Django Channels (WebSockets), served via Gunicorn/Uvicorn ASGI workers
 - **Database**: PostgreSQL 18 with TimescaleDB 2.32 extension for time-series data, fronted by PgBouncer (transaction pooling)

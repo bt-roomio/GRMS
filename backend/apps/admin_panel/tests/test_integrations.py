@@ -119,7 +119,7 @@ class AdminTenantIntegrationTest(BaseTestCase):
 
     def test_swagger_schema_builds(self):
         """A ref_name clash with services.IntegrationSerializer would 500 the whole docs page."""
-        response = self.get(reverse("schema-json", kwargs={"format": ".json"}))
+        response = self.get(reverse("schema-json", kwargs={"format": "json"}))
         self.assertEqual(response.status_code, 200)
         assert response.data is not None
 

@@ -1,5 +1,3 @@
-from typing import cast
-
 from django.contrib.auth.models import Permission
 
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -29,7 +27,7 @@ def build_tokens_for(user):
     every derived access token instead of quietly dropping them on rotation.
     """
     grant_admin_permissions(user)
-    refresh = cast(RefreshToken, RefreshToken.for_user(user))
+    refresh = RefreshToken.for_user(user)
     apply_claims(refresh, user)
 
     return {"access": str(refresh.access_token), "refresh": str(refresh)}

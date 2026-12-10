@@ -18,6 +18,9 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": True,
 }
 
+# Renderer formats without the "." prefix: the schema URL is swagger.<format>/ (config/yasg.py)
+SWAGGER_USE_COMPAT_RENDERERS = False
+
 SWAGGER_SETTINGS = {
     "PERSIST_AUTH": True,
     "USE_SESSION_AUTH": False,

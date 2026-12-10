@@ -150,5 +150,5 @@ class MappingRule(UpdateByModel, BaseModel):
         ordering = ("tag_names",)
         constraints: ClassVar[list] = [
             # A rule without tag names would match no tag.
-            models.CheckConstraint(check=Q(tag_names__len__gt=0), name="mapping_rule_tag_names_not_empty"),
+            models.CheckConstraint(condition=Q(tag_names__len__gt=0), name="mapping_rule_tag_names_not_empty"),
         ]

@@ -28,9 +28,9 @@ class MetricsViewAccessTests(SimpleTestCase):
 
     def test_request_through_proxy_is_hidden(self, update_metrics, export):
         # nginx-proxy connects from a private Docker address but always adds these headers.
-        for header in ("HTTP_X_REAL_IP", "HTTP_X_FORWARDED_FOR"):
+        for header in ("X-Real-IP", "X-Forwarded-For"):
             with self.subTest(header=header):
-                request = self.factory.get("/metrics", REMOTE_ADDR="172.18.0.2", **{header: "203.0.113.7"})
+                request = self.factory.get("/metrics", REMOTE_ADDR="172.18.0.2", headers={header: "203.0.113.7"})
 
                 self.assertEqual(metrics_view(request).status_code, 404)
 

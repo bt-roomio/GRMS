@@ -33,8 +33,7 @@ app.conf.task_queues = [
     Queue("realtime", routing_key="realtime"),
     Queue("low", routing_key="low"),
 ]
-app.conf.task_default_queue = "default"
-app.conf.task_default_routing_key = "default"
+app.conf.update(task_default_queue="default", task_default_routing_key="default")
 
 app.conf.task_routes = {
     "access_manager.tasks.sync_device.sync_devices_task": {"queue": "critical"},
