@@ -85,7 +85,6 @@ class CheckInSerializer(serializers.Serializer):
 
         if not tenant:
             raise JsonValidationError({"result": 9, "message": f"Tenant not found! ({attrs.get('tenant_id')})"})
-        logger.warning("Attr before val of pin: %s", attrs)
 
         if attrs.get("pin"):
             integration = Integration.objects.filter(tenant=tenant, integrator=HOTEZA, is_active=True).first()
@@ -93,7 +92,6 @@ class CheckInSerializer(serializers.Serializer):
                 logger.info("Ignoring Hoteza passcode for tenant %s", tenant.id)
                 attrs.pop("pin")
 
-        logger.warning("Attr afteeeeeeer val of pin: %s", attrs)
 
         room = Room.objects.filter(tenant=tenant, number=attrs["room_number"]).first()
         if not room:
