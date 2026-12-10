@@ -2,11 +2,11 @@ import pytest
 from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
 
+from core.tests.fixtures import db_fixture
 from main.models import Room
 
 
-@pytest.fixture
-@database_sync_to_async
+@db_fixture
 def test_room():
     return Room.objects.get(pk="df77f910-2dcd-45cf-b6be-054c744561a7")
 

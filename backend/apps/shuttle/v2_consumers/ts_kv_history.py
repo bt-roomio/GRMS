@@ -4,7 +4,6 @@ import time
 from asgiref.sync import sync_to_async
 from djangochannelsrestframework.mixins import action
 
-from core.utils.date import convert_datetime
 from main.models import Device
 from shuttle.models import TsKv
 from shuttle.serializers.ts_kv_history import TsKvHistoryFilterParams, TsKvHistorySerializer
@@ -40,7 +39,7 @@ class TsKvHistoryConsumer(BaseGenericAsyncAPIConsumer):
         query = self.get_queryset().by_device(entity=params.get("device")).filter(entity__tenant_id=self.tenant_id)
         history = query.get_history_v2(  # ty: ignore
             keys=params.get("keys"),
-            start_ts=convert_datetime(params.get("start_ts")) if params.get("start_ts") else None,
+            start_ts=params.get("start_ts"),
             interval=params.get("interval"),
             agg=params.get("agg"),
             limit=params.get("limit"),

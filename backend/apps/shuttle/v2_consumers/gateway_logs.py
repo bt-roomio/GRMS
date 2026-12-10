@@ -1,20 +1,9 @@
-from django.utils import timezone
 from djangochannelsrestframework.mixins import action
 
 from shuttle.models import TsKv
 from shuttle.serializers.ts_kv import GatewayLogsFilterParams, GatewayLogsSerializer
 from shuttle.utils.get_non_null_field import get_non_null_column
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
-
-
-def convert_datetime(date: str):
-    from django.utils.dateparse import parse_datetime
-    from django.utils.timezone import make_aware
-
-    dt = parse_datetime(date)
-    if dt and not timezone.is_aware(dt):
-        dt = make_aware(dt)
-    return dt
 
 
 class GatewayLogsConsumer(BaseGenericAsyncAPIConsumer):

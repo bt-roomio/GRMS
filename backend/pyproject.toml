@@ -112,6 +112,16 @@ config = ["config"]
 [tool.pytest.ini_options]
 python_files = "tests.py test_*.py *_tests.py"
 asyncio_mode = "auto"
-filterwarnings = "ignore::DeprecationWarning"
 DJANGO_SETTINGS_MODULE = "config.settings"
-addopts = "-p no:warnings"
+# Deprecations fail the run, so a Django/pytest upgrade shows what it breaks instead of hiding it.
+# Django's RemovedInDjangoXXWarning and pytest's PytestRemovedInXWarning are (Pending)DeprecationWarnings.
+filterwarnings = [
+  "error::DeprecationWarning",
+  "error::PendingDeprecationWarning",
+  "error:DateTimeField .* received a naive datetime:RuntimeWarning",
+  # drf-yasg 1.21.7 imports pkg_resources; drop these with drf-yasg >= 1.21.8
+  "ignore:pkg_resources is deprecated as an API:DeprecationWarning",
+  "ignore:Deprecated call to `pkg_resources.declare_namespace:DeprecationWarning",
+  # Each test runs inside a transaction, so every save the observers see happens in a savepoint
+  "ignore:Model observation with save points is unsupported",
+]

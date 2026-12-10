@@ -1,7 +1,7 @@
 import pytest
-from channels.db import database_sync_to_async
 
 from access_manager.models import Card, NeedSyncDevice
+from core.tests.fixtures import db_fixture
 from main.models import Device
 
 # A device of another tenant (karina@gmail.com is tenant 28c81921-...).
@@ -51,8 +51,7 @@ class TestDeviceAccess:
             await comm.disconnect()
 
 
-@pytest.fixture
-@database_sync_to_async
+@db_fixture
 def foreign_need_sync():
     card = Card.objects.filter(tenant_id=KARINA_TENANT).first()
     foreign = Device.objects.get(pk=FOREIGN_DEVICE)
