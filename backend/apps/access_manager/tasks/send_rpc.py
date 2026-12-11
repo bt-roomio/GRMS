@@ -14,7 +14,7 @@ from access_manager.utilits.card_deactivate import (
 from access_manager.utilits.need_sync import need_sync
 from access_manager.utilits.pin_to_card import pin_to_card_number
 from access_manager.utilits.prepare_rpc_request import prepare_rpc_request
-from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
+from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
 from core.utils.str_to_dict import str_to_dict
 from shuttle.models import RPCMessage
 
@@ -59,8 +59,11 @@ def send_rpc_request(
         return fail_response
 
     channel = connect_to_rabbitmq()
-    logger.info("Message: %s", message)
-    send_to_rabbitmq(channel, message)
+    try:
+        logger.info("Message: %s", message)
+        send_to_rabbitmq(channel, message)
+    finally:
+        close_rabbitmq(channel)
 
     start_time = time.time()
 

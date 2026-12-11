@@ -1,4 +1,5 @@
 from typing import List, TypedDict
+from uuid import UUID
 
 from rest_framework import serializers
 
@@ -41,13 +42,13 @@ class StaffCardSerializer(serializers.ModelSerializer):
         model = StaffCard
         fields = ("created_at", "card_id", "card_number", "need_sync")
 
-    def get_card_id(self, obj):
+    def get_card_id(self, obj) -> UUID:
         return obj.card.id
 
-    def get_card_number(self, obj):
+    def get_card_number(self, obj) -> str:
         return obj.card.number
 
-    def get_need_sync(self, obj):
+    def get_need_sync(self, obj) -> bool:
         from access_manager.models import NeedSyncDevice
 
         return NeedSyncDevice.objects.filter(card=obj.card, need_sync=True).exists()

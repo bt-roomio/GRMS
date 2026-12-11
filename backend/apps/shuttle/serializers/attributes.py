@@ -1,3 +1,5 @@
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from core.serializers.dynamic import DynamicField
@@ -93,12 +95,14 @@ class InactiveDeviceAttributeSerializer(serializers.ModelSerializer):
         model = AttributeKv
         fields = ("last_update_ts", "ip_address", "device")
 
+    @extend_schema_field(SimpleDeviceSerializer)
     def get_device(self, obj):
         return SimpleDeviceSerializer(
             obj.entity,
             context={**self.context, "exclude_room_obj": False},  # force include room_obj
         ).data
 
+    @extend_schema_field(OpenApiTypes.ANY)
     def get_ip_address(self, obj):
         attrs = getattr(getattr(obj, "entity", None), "prefetched_ip_attrs", None) or []
         if not attrs:

@@ -8,6 +8,7 @@ from main.models import RoomType
 
 class RoomTypeSerializer(serializers.ModelSerializer):
     class Meta:
+        ref_name = "ServicesRoomType"  # main.serializers has a RoomTypeSerializer too
         model = RoomType
         fields = ("id", "title")
 

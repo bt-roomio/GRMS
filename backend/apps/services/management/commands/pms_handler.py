@@ -19,7 +19,7 @@ from pika.adapters.blocking_connection import BlockingChannel
 from rest_framework.fields import ValidationError
 
 from access_manager.utilits.move_guest_cards import move_guest_cards, revoke_guest_cards
-from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
+from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
 from core.utils.date import to_date, to_datetime
 from main.models import Guest, Room, Tenant
 from main.observables.guest import publish_guest_changes
@@ -112,9 +112,11 @@ class Command(BaseCommand):
         try:
             message["unhandled"] = True
             channel = connect_to_rabbitmq()
-            channel.queue_declare(queue="pmsUnhandled", durable=True)
-            send_to_rabbitmq(channel, message, routing_key="pmsUnhandled")
-            channel.connection.close()
+            try:
+                channel.queue_declare(queue="pmsUnhandled", durable=True)
+                send_to_rabbitmq(channel, message, routing_key="pmsUnhandled")
+            finally:
+                close_rabbitmq(channel)
             logger.info("✓ Republished unhandled event_type=%r to pmsUnhandled", event_type)
         except Exception:
             logger.exception("✗ Failed to republish unhandled message")

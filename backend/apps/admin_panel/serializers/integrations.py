@@ -9,7 +9,7 @@ class IntegrationSerializer(serializers.ModelSerializer):
     integrator = serializers.SlugRelatedField(slug_field="name", read_only=True)
 
     class Meta:
-        # Distinct from services.IntegrationSerializer, which drf-yasg would otherwise clash with.
+        # Distinct from services.IntegrationSerializer, which would otherwise clash with it in the OpenAPI schema.
         ref_name = "AdminIntegration"
         model = Integration
         fields = (

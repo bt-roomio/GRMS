@@ -1,21 +1,21 @@
 import logging
 
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from main.models import Guest, Room
 from main.serializers.guest import GuestCheckoutParams, GuestFilterParams, GuestSerializer
-from main.swagger.guest import GuestDetailSwagger, GuestSwagger, swagger_guest_checkout
 
 logger = logging.getLogger(__name__)
 
 
 class GuestListView(APIView):
-    @swagger_auto_schema(tags=["Main, Guest"], responses=GuestSwagger, query_serializer=GuestFilterParams())
+    @extend_schema(responses=paginated(GuestSerializer), parameters=[GuestFilterParams])
     @check_perms(["main.view_guest"])
     def get(self, request):
         params = GuestFilterParams.check(request.GET)
@@ -29,7 +29,7 @@ class GuestListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size", 15))
         return Response(data)
 
-    @swagger_auto_schema(tags=["Main, Guest"], responses=GuestSwagger, request_body=GuestSerializer)
+    @extend_schema(responses={201: GuestSerializer}, request=GuestSerializer)
     @check_perms(["main.add_guest"])
     def post(self, request):
         serializer = GuestSerializer(
@@ -41,14 +41,14 @@ class GuestListView(APIView):
 
 
 class GuestDetailView(APIView):
-    @swagger_auto_schema(tags=["Main, Guest"], responses=GuestDetailSwagger)
+    @extend_schema(responses=GuestSerializer)
     @check_perms(["main.view_guest"])
     def get(self, request, pk):
         instance = get_object_or_404(Guest, pk=pk, tenant_id=request.user.tenant_id, is_active=True)
         serializer = GuestSerializer(instance)
         return Response(serializer.data)
 
-    @swagger_auto_schema(tags=["Main, Guest"], responses=GuestDetailSwagger, request_body=GuestSerializer)
+    @extend_schema(responses=GuestSerializer, request=GuestSerializer)
     @check_perms(["main.change_guest"])
     def put(self, request, pk):
         instance = get_object_or_404(Guest, pk=pk, tenant_id=request.user.tenant_id, is_active=True)
@@ -69,7 +69,7 @@ class GuestDetailView(APIView):
 
 
 class GuestCheckoutView(APIView):
-    @swagger_guest_checkout()
+    @extend_schema(parameters=[GuestCheckoutParams])
     def post(self, request):
         params = GuestCheckoutParams.check(request.GET)
         user = str(request.user.id)

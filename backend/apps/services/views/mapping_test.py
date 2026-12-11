@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
@@ -11,7 +12,6 @@ from services.mapping.resolver import TagMapper, Target
 from services.mapping.testing import PLAIN, run_composite, run_rule
 from services.models import Integration, MappingProfile, MappingRule
 from services.serializers.mapping_test import MappingTestSerializer
-from services.swagger.mapping_test import mapping_test_swagger
 from services.utils.composite_tags import Binding, plan_writes, read_inputs
 from services.utils.room_tags import room_input_index
 
@@ -24,7 +24,7 @@ def _scope_of(store: dict, rule) -> str | None:
 class MappingTestView(APIView):
     """Dry runs of mapping rules: no rule, tag, profile or subscription changes and no RPC."""
 
-    @mapping_test_swagger()
+    @extend_schema(request=MappingTestSerializer)
     @check_perms(["services.view_mappingprofile"])
     def post(self, request):
         tenant_id = request.user.tenant_id

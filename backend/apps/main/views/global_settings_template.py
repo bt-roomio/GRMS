@@ -1,38 +1,28 @@
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from main.models import GlobalSettingsTemplate, Room
 from main.serializers.global_settings_template import (
+    ApplyGlobalSettingsTemplateResponseSerializer,
     ApplyGlobalSettingsTemplateSerializer,
     GlobalSettingsRoomFilterParams,
-    GlobalSettingsRoomFilterParamsSwagger,
     GlobalSettingsRoomSerializer,
     GlobalSettingsTemplateFilterParams,
     GlobalSettingsTemplateSerializer,
 )
 from main.services.global_settings import apply_template
-from main.swagger.global_settings_template import (
-    ApplyGlobalSettingsTemplateSwagger,
-    GlobalSettingsRoomListSwagger,
-    GlobalSettingsTemplateCreateSwagger,
-    GlobalSettingsTemplateDetailSwagger,
-    GlobalSettingsTemplateListSwagger,
-)
 
 TAGS = ["Main, Global Settings"]
 
 
 class GlobalSettingsTemplateListView(APIView):
-    @swagger_auto_schema(
-        tags=TAGS,
-        responses=GlobalSettingsTemplateListSwagger,
-        query_serializer=GlobalSettingsTemplateFilterParams,
-        security=[{"Bearer": []}],
-        operation_description="Returns global settings templates.",
+    @extend_schema(
+        responses=paginated(GlobalSettingsTemplateSerializer), parameters=[GlobalSettingsTemplateFilterParams]
     )
     @check_perms(["main.view_globalsettingstemplate"])
     def get(self, request):
@@ -45,13 +35,7 @@ class GlobalSettingsTemplateListView(APIView):
         serializer = GlobalSettingsTemplateSerializer(queryset, many=True)
         return Response(pagination(queryset, serializer, params.get("page"), params.get("size")))
 
-    @swagger_auto_schema(
-        tags=TAGS,
-        request_body=GlobalSettingsTemplateSerializer,
-        responses=GlobalSettingsTemplateCreateSwagger,
-        security=[{"Bearer": []}],
-        operation_description="Creates a global settings template.",
-    )
+    @extend_schema(request=GlobalSettingsTemplateSerializer, responses={201: GlobalSettingsTemplateSerializer})
     @check_perms(["main.add_globalsettingstemplate"])
     def post(self, request):
         serializer = GlobalSettingsTemplateSerializer(data=request.data, context={"tenant": request.user.tenant})
@@ -61,24 +45,13 @@ class GlobalSettingsTemplateListView(APIView):
 
 
 class GlobalSettingsTemplateDetailView(APIView):
-    @swagger_auto_schema(
-        tags=TAGS,
-        responses=GlobalSettingsTemplateDetailSwagger,
-        security=[{"Bearer": []}],
-        operation_description="Returns a single global settings template.",
-    )
+    @extend_schema(responses=GlobalSettingsTemplateSerializer)
     @check_perms(["main.view_globalsettingstemplate"])
     def get(self, request, pk):
         instance = get_object_or_404(GlobalSettingsTemplate, pk=pk, tenant=request.user.tenant)
         return Response(GlobalSettingsTemplateSerializer(instance).data)
 
-    @swagger_auto_schema(
-        tags=TAGS,
-        request_body=GlobalSettingsTemplateSerializer,
-        responses=GlobalSettingsTemplateDetailSwagger,
-        security=[{"Bearer": []}],
-        operation_description="Updates a global settings template; `config` may be omitted to keep the current one.",
-    )
+    @extend_schema(request=GlobalSettingsTemplateSerializer, responses=GlobalSettingsTemplateSerializer)
     @check_perms(["main.change_globalsettingstemplate"])
     def put(self, request, pk):
         instance = get_object_or_404(GlobalSettingsTemplate, pk=pk, tenant=request.user.tenant)
@@ -89,12 +62,6 @@ class GlobalSettingsTemplateDetailView(APIView):
         serializer.save(updated_by=request.user)
         return Response(serializer.data)
 
-    @swagger_auto_schema(
-        tags=TAGS,
-        responses={204: "Deleted", 404: "Global settings template not found"},
-        security=[{"Bearer": []}],
-        operation_description="Deletes a global settings template.",
-    )
     @check_perms(["main.delete_globalsettingstemplate"])
     def delete(self, request, pk):
         get_object_or_404(GlobalSettingsTemplate, pk=pk, tenant=request.user.tenant).delete()
@@ -102,22 +69,7 @@ class GlobalSettingsTemplateDetailView(APIView):
 
 
 class GlobalSettingsRoomListView(APIView):
-    @swagger_auto_schema(
-        tags=TAGS,
-        query_serializer=GlobalSettingsRoomFilterParamsSwagger,
-        responses=GlobalSettingsRoomListSwagger,
-        security=[{"Bearer": []}],
-        operation_description=(
-            "Returns the tenant's active rooms that have an active device, with their first device and the template applied to it "
-            "(SERVER_SCOPE `template_id`): `status` is `up_to_date`, `outdated` (the template config changed "
-            "after it was applied) or `deleted` (the template no longer exists, `name` is null). "
-            "Filters: `room_types=id1,id2` and `blocks=<block>:<floor>,<floor>`, repeated per rule "
-            "(e.g. `blocks=1:1,2,3&blocks=2:5`); a block without floors selects the whole block, "
-            "`blocks=:1,2` selects floors 1 and 2 in every block. `blocks` rules are combined with OR, "
-            "`room_types` and `blocks` with AND. `search_field` (`number`, `floor`, `block`, `room_type`, `device`) with "
-            "`search_value` is a case-insensitive substring search, the device is the one shown in the row."
-        ),
-    )
+    @extend_schema(parameters=[GlobalSettingsRoomFilterParams], responses=GlobalSettingsRoomSerializer(many=True))
     @check_perms(["main.view_room", "main.view_globalsettingstemplate"])
     def get(self, request):
         params = GlobalSettingsRoomFilterParams.check(request.query_params)
@@ -135,16 +87,8 @@ class GlobalSettingsRoomListView(APIView):
 
 
 class ApplyGlobalSettingsTemplateView(APIView):
-    @swagger_auto_schema(
-        tags=TAGS,
-        request_body=ApplyGlobalSettingsTemplateSerializer,
-        responses=ApplyGlobalSettingsTemplateSwagger,
-        security=[{"Bearer": []}],
-        operation_description=(
-            "Applies a global settings template to the active devices of the given rooms: writes the template "
-            "`config` to SHARED_SCOPE attributes, the `template_id` to SERVER_SCOPE and pushes the shared "
-            "attributes to the devices (the device response is not awaited)."
-        ),
+    @extend_schema(
+        request=ApplyGlobalSettingsTemplateSerializer, responses=ApplyGlobalSettingsTemplateResponseSerializer
     )
     @check_perms(["main.view_globalsettingstemplate", "shuttle.add_attributerpc"])
     def post(self, request):

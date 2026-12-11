@@ -3,15 +3,9 @@ from admin_panel.serializers.integrations import (
     IntegrationSerializer,
     IntegrationToggleSerializer,
 )
-from admin_panel.swagger.integrations import (
-    AdminTenantIntegrationCreateSwagger,
-    AdminTenantIntegrationDetailSwagger,
-    AdminTenantIntegrationsSwagger,
-    AdminTenantIntegrationToggleSwagger,
-)
 from admin_panel.utils.scope import get_scoped_tenant_or_404
 
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -23,25 +17,14 @@ from services.models import Integration
 class AdminTenantIntegrationsView(APIView):
     permission_classes = (IsSuperUser,)
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        responses=AdminTenantIntegrationsSwagger,
-        security=[{"Bearer": []}],
-        operation_description="**Superuser only.** Returns every integration of the tenant, enabled or not.",
-    )
+    @extend_schema(responses=IntegrationSerializer(many=True))
     def get(self, request, tenant_id):
         tenant = get_scoped_tenant_or_404(request, tenant_id)
         queryset = Integration.objects.filter(tenant=tenant, is_active=True).select_related("integrator")
         data = IntegrationSerializer(queryset, many=True).data
         return Response(data)
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        request_body=CreateIntegrationSerializer,
-        responses=AdminTenantIntegrationCreateSwagger,
-        security=[{"Bearer": []}],
-        operation_description="**Superuser only.** Creates an integration for the tenant.",
-    )
+    @extend_schema(request=CreateIntegrationSerializer, responses={201: IntegrationSerializer})
     def post(self, request, tenant_id):
         tenant = get_scoped_tenant_or_404(request, tenant_id)
         serializer = CreateIntegrationSerializer(data=request.data, context={"tenant": tenant})
@@ -63,23 +46,12 @@ class AdminTenantIntegrationDetailView(APIView):
             is_active=True,
         )
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        responses=AdminTenantIntegrationDetailSwagger,
-        security=[{"Bearer": []}],
-        operation_description="**Superuser only.** Returns one integration of the tenant.",
-    )
+    @extend_schema(responses=IntegrationSerializer)
     def get(self, request, tenant_id, integrator):
         instance = self.get_integration(request, tenant_id, integrator)
         return Response(IntegrationSerializer(instance).data)
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        request_body=IntegrationToggleSerializer,
-        responses=AdminTenantIntegrationToggleSwagger,
-        security=[{"Bearer": []}],
-        operation_description="**Superuser only.** Turns the tenant's integration on or off.",
-    )
+    @extend_schema(request=IntegrationToggleSerializer, responses=IntegrationSerializer)
     def patch(self, request, tenant_id, integrator):
         instance = self.get_integration(request, tenant_id, integrator)
         # Not partial: the serializer holds a single field, and `enable` is the whole point of the call.

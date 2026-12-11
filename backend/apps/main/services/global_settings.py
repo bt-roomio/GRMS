@@ -6,7 +6,7 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
-from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
+from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
 from main.models import Device, GlobalSettingsTemplate
 from shuttle.models import AttributeKv, Relation
 from shuttle.utils.attributes_message import build_attributes_message
@@ -108,5 +108,5 @@ def push_shared_attributes(device_ids: list[str], attributes: dict) -> None:
             send_to_rabbitmq(channel, build_attributes_message(device, gateways.get(device.id), attributes))
             pushed += 1
     finally:
-        channel.connection.close()
+        close_rabbitmq(channel)
     logger.info("Global settings template attributes pushed to %d of %d devices", pushed, len(device_ids))

@@ -6,6 +6,7 @@ from rest_framework.fields import ValidationError
 
 from main.models import Guest, Room
 from main.serializers.room import RoomDetailWsSerializer
+from shuttle.asyncapi import ws_schema
 from shuttle.serializers.room_detail import RoomDetailWsFilterBodySerializer
 from shuttle.utils.get_non_null_field import get_non_null_column
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
@@ -29,6 +30,7 @@ class RoomDetailConsumer(BaseGenericAsyncAPIConsumer):
             pk, keys = value.get("pk"), value.get("keys")
             await self.send_data(request_id=request_id, pk=pk, keys=keys)
 
+    @ws_schema(request=RoomDetailWsFilterBodySerializer, reply=RoomDetailWsSerializer, push=RoomDetailWsSerializer)
     @action()
     async def subscribe(self, request_id, **kwargs):
         body = RoomDetailWsFilterBodySerializer.check(data=kwargs)

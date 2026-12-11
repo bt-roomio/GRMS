@@ -1,23 +1,23 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework.views import APIView, Response
 
 from core.utils.perform_request import with_tenant
 from core.utils.permission import IsSuperUser, check_perms
 from main.models import AdminSettings
 from main.serializers.admin_settings import AdminSettingsSerializer
-from main.swagger.admin_settings import admin_settings_swagger
 
 
 class AdminSettingsView(APIView):
     permission_classes = (IsSuperUser,)
 
-    @admin_settings_swagger()
+    @extend_schema(responses=AdminSettingsSerializer)
     @check_perms(["main.view_adminsettings"])
     def get(self, _, key):
         instance = AdminSettings.objects.filter(key=key).first()
         serializer = AdminSettingsSerializer(instance)
         return Response(serializer.data)
 
-    @admin_settings_swagger()
+    @extend_schema(request=AdminSettingsSerializer, responses=AdminSettingsSerializer)
     @check_perms(["main.change_adminsettings"])
     def put(self, request, key):
         instance = AdminSettings.objects.filter(key=key).first()

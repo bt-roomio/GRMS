@@ -2,6 +2,7 @@ from asgiref.sync import sync_to_async
 from djangochannelsrestframework.decorators import action
 from djangochannelsrestframework.mixins import ListModelMixin
 
+from shuttle.asyncapi import WsAction, point, ws_schema
 from shuttle.models import AttributeKv
 from shuttle.serializers.attributes import AttributeFilterParams, AttributeSerializer
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
@@ -12,6 +13,7 @@ from shuttle.v2_consumers.generics.subscribe import SubscribeMixin
 class AttributeConsumer(ListModelMixin, BaseGenericAsyncAPIConsumer, SubscribeMixin, ListSubscribeMixin):
     queryset = AttributeKv.objects.all()
     serializer_class = AttributeSerializer
+    ws_actions = {"list": WsAction(query_params=AttributeFilterParams, reply=AttributeSerializer(many=True))}
 
     @property
     def group_name(self):
@@ -30,11 +32,15 @@ class AttributeConsumer(ListModelMixin, BaseGenericAsyncAPIConsumer, SubscribeMi
         query = self.pagination(query, params.get("page", 1), params.get("size", 25))
         return query
 
+    @ws_schema(query_params=AttributeFilterParams, push=point("last_update_ts"))
     @action()
     async def subscribe(self, request_id, action, query_params):
         await self.check_device_access(query_params.get("device"))
         await super().subscribe(request_id=request_id, action=action, query_params=query_params)
 
+    @ws_schema(
+        query_params=AttributeFilterParams, reply=AttributeSerializer(many=True), push=AttributeSerializer(many=True)
+    )
     @action()
     async def list_subscribe(self, request_id, action, query_params, **kwargs):
         await self.check_device_access(query_params.get("device"))

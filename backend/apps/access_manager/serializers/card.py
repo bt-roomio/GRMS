@@ -15,7 +15,7 @@ class CardSerializer(serializers.ModelSerializer):
     staff = SimpleStaffSerializer(source="staffcard.staff", read_only=True)
     need_sync = serializers.SerializerMethodField()
 
-    def get_need_sync(self, card):
+    def get_need_sync(self, card) -> bool:
         return NeedSyncDevice.objects.filter(card=card, need_sync=True).exists()
 
     def create(self, validated_data):

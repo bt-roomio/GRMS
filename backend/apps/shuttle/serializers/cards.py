@@ -34,8 +34,10 @@ class CardSerializer(serializers.Serializer):
     class Meta:
         model = Card
         fields = ["created_at", "card_id", "card_number", "need_to_sync", "is_active", "is_pwd"]
+        # access_manager.serializers.card.CardSerializer is "Card" in the REST schema.
+        ref_name = "WsCard"
 
-    def get_card_user(self, obj):
+    def get_card_user(self, obj) -> dict | None:
         try:
             staff_card = StaffCard.objects.filter(card=obj, is_active=True).first()
             if staff_card:
@@ -57,10 +59,10 @@ class CardSerializer(serializers.Serializer):
         except Exception:
             return None
 
-    def get_card_id(self, obj):
+    def get_card_id(self, obj) -> str:
         return str(obj.id)
 
-    def get_need_to_sync(self, obj):
+    def get_need_to_sync(self, obj) -> bool:
         return obj.needsyncdevice_set.filter(need_sync=True).exists()
 
 

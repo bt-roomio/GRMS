@@ -7,13 +7,12 @@ from django.conf import settings
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
+from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
 from core.utils.helpers import b_encode, compress_data, read_binary
 from core.utils.permission import check_perms
 from main.models import Device
 from services.utils.const import HOTEZA
 from shuttle.models import ControllerFile, Relation, RPCMessage
-from shuttle.swagger.rpc import json_rpc_swagger
 from shuttle.utils.parse_json import parse_json
 from shuttle.utils.permissions import WhiteListOrIsAuthenticated
 
@@ -23,7 +22,6 @@ logger = logging.getLogger(__name__)
 class JsonRPCView(APIView):
     permission_classes = (WhiteListOrIsAuthenticated,)
 
-    @json_rpc_swagger()
     @check_perms(["shuttle.send_jsonrpc"])
     def post(self, request, **kwargs):
         kwargs = self.handle_params(**kwargs)
@@ -87,7 +85,10 @@ def prepare_mqtt_request(device, method, params, timeout):
 
     logger.info(message)
     channel = connect_to_rabbitmq()
-    send_to_rabbitmq(channel, message)
+    try:
+        send_to_rabbitmq(channel, message)
+    finally:
+        close_rabbitmq(channel)
     start_time = 0
 
     while start_time < timeout:

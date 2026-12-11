@@ -5,6 +5,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
@@ -12,13 +13,12 @@ from rest_framework.views import APIView
 
 from core.utils.permission import check_perms
 from main.serializers.room_from_file import EXPORT_COLUMNS, RoomExportSerializer, RoomFromFileSerializer
-from main.swagger.room_from_file import swagger_room_export, swagger_room_from_file_import
 
 
 class RoomFromFileListView(APIView):
     parser_classes = [MultiPartParser]
 
-    @swagger_room_from_file_import()
+    @extend_schema(request=RoomFromFileSerializer)
     @check_perms(["main.add_roomfromconf"])
     def post(self, request):
         serializer = RoomFromFileSerializer(data=request.data, context={"tenant": request.user.tenant})
@@ -30,7 +30,7 @@ class RoomFromFileListView(APIView):
 
 
 class RoomExportView(APIView):
-    @swagger_room_export()
+    @extend_schema(request=RoomExportSerializer)
     @check_perms(["main.view_room"])
     def post(self, request):
         serializer = RoomExportSerializer(data=request.data, context={"tenant": request.user.tenant})

@@ -1,5 +1,6 @@
 import logging
 
+from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import MultiPartParser
 from rest_framework.views import APIView, Response
@@ -7,8 +8,7 @@ from rest_framework.views import APIView, Response
 from core.utils.get_time import get_mil_sec
 from core.utils.permission import check_perms
 from fleet.models import FleetAuditLog, FleetNode
-from fleet.serializers.upload import UploadFileSerializer
-from fleet.swagger.upload import upload_swagger
+from fleet.serializers.upload import UploadFileSerializer, UploadResultSerializer
 from fleet.utils import sftp
 from fleet.utils.audit import client_ip, log_action
 from fleet.utils.exceptions import FleetError
@@ -22,7 +22,7 @@ DEFAULT_UPLOAD_MODE = 0o644
 class FleetNodeUploadView(APIView):
     parser_classes = (MultiPartParser,)
 
-    @upload_swagger()
+    @extend_schema(request=UploadFileSerializer, responses=UploadResultSerializer)
     @check_perms(["fleet.upload_fleetnode"])
     def post(self, request, pk):
         node = FleetNode.objects.get_node(pk, tenant_scope(request))

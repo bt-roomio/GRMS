@@ -1,17 +1,12 @@
-from admin_panel.swagger.tenants import (
-    AdminTenantCreateSwagger,
-    AdminTenantDetailSwagger,
-    AdminTenantListSwagger,
-    AdminTenantUpdateSwagger,
-)
 from admin_panel.utils.scope import scoped_group_id, scoped_tenants
 from django.db.models import Prefetch
 from django.http import Http404
 
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import IsSuperUser
 from main.models import Device, Tenant
@@ -21,13 +16,7 @@ from main.serializers.tenant import CreateTenantSerializer, TenantFilterParams, 
 class AdminTenantListView(APIView):
     permission_classes = (IsSuperUser,)
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        responses=AdminTenantListSwagger,
-        query_serializer=TenantFilterParams,
-        security=[{"Bearer": []}],
-        operation_description="**Superuser only.** Returns a list of all tenants.",
-    )
+    @extend_schema(parameters=[TenantFilterParams], responses=paginated(TenantSerializer))
     def get(self, request):
         params = TenantFilterParams.check(request.query_params)
         queryset = scoped_tenants(request).list(
@@ -40,13 +29,7 @@ class AdminTenantListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size"))
         return Response(data)
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        request_body=CreateTenantSerializer,
-        responses=AdminTenantCreateSwagger,
-        security=[{"Bearer": []}],
-        operation_description="**Superuser only.** Creates a new tenant with an admin user and default device profiles.",
-    )
+    @extend_schema(request=CreateTenantSerializer, responses={201: TenantSerializer})
     def post(self, request):
         data = request.data.copy()
         chain = scoped_group_id(request)
@@ -62,12 +45,7 @@ class AdminTenantListView(APIView):
 class AdminTenantDetailView(APIView):
     permission_classes = (IsSuperUser,)
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        responses=AdminTenantDetailSwagger,
-        security=[{"Bearer": []}],
-        operation_description="**Superuser only.** Returns detailed information about a specific tenant.",
-    )
+    @extend_schema(responses=TenantSerializer)
     def get(self, request, tenant_id):
         gateways = Device.objects.filter(
             tenant_id=tenant_id,
@@ -86,13 +64,7 @@ class AdminTenantDetailView(APIView):
         serializer = TenantSerializer(tenant)
         return Response(serializer.data)
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        request_body=UpdateTenantSerializer,
-        responses=AdminTenantUpdateSwagger,
-        security=[{"Bearer": []}],
-        operation_description="**Superuser only.** Updates data for a specific tenant.",
-    )
+    @extend_schema(request=UpdateTenantSerializer, responses=TenantSerializer)
     def put(self, request, tenant_id):
         gateways = Device.objects.filter(
             tenant_id=tenant_id,

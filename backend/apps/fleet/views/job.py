@@ -4,9 +4,11 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import ValidationError
 from rest_framework.views import APIView, Response
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from fleet.actions import catalog
@@ -16,13 +18,6 @@ from fleet.serializers.job import (
     FleetJobDetailSerializer,
     FleetJobFilterParams,
     FleetJobSerializer,
-)
-from fleet.swagger.job import (
-    action_catalog_swagger,
-    job_cancel_swagger,
-    job_create_swagger,
-    job_list_swagger,
-    job_retrieve_swagger,
 )
 from fleet.utils.audit import client_ip, log_action
 from fleet.utils.job import create_job, nodes_by_ids, nodes_for_tenant
@@ -73,7 +68,7 @@ def _resolve_targets(request, params):
 
 
 class FleetJobListView(APIView):
-    @job_list_swagger()
+    @extend_schema(parameters=[FleetJobFilterParams], responses=paginated(FleetJobSerializer))
     @check_perms(["fleet.view_fleetjob"])
     def get(self, request):
         params = FleetJobFilterParams.check(request.GET)
@@ -87,7 +82,7 @@ class FleetJobListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size"))  # pyright: ignore
         return Response(data)
 
-    @job_create_swagger()
+    @extend_schema(request=FleetJobCreateSerializer, responses={201: FleetJobDetailSerializer})
     @check_perms(["fleet.run_fleetjob"])
     def post(self, request):
         params = FleetJobCreateSerializer.check(request.data)
@@ -136,7 +131,7 @@ def _dispatch(job_id) -> None:
 
 
 class FleetJobDetailView(APIView):
-    @job_retrieve_swagger()
+    @extend_schema(responses=FleetJobDetailSerializer)
     @check_perms(["fleet.view_fleetjob"])
     def get(self, request, pk):
         job = FleetJob.objects.with_counts().with_tasks().get_job(pk, tenant_scope(request))
@@ -152,7 +147,7 @@ class FleetJobCancelView(APIView):
     runner checks the job's status before it opens each remaining connection.
     """
 
-    @job_cancel_swagger()
+    @extend_schema(request=None, responses=FleetJobDetailSerializer)
     @check_perms(["fleet.run_fleetjob"])
     def post(self, request, pk):
         job = FleetJob.objects.get_job(pk, tenant_scope(request))
@@ -189,7 +184,6 @@ class FleetJobCancelView(APIView):
 class FleetActionCatalogView(APIView):
     """The menu. The UI builds itself from this instead of hardcoding commands."""
 
-    @action_catalog_swagger()
     @check_perms(["fleet.view_fleetjob"])
     def get(self, request):
         return Response({"results": catalog()})

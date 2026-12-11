@@ -1,16 +1,17 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.views import APIView, Response
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.perform_request import with_tenant
 from core.utils.permission import check_perms
 from main.models import DevicePublicSpaces, PublicSpace
 from main.serializers.public_space import PublicSpaceFilterParams, PublicSpaceSerializer
-from main.swagger.public_space import public_space_swagger
 
 
 class PublicSpaceListView(APIView):
-    @public_space_swagger()
+    @extend_schema(parameters=[PublicSpaceFilterParams], responses=paginated(PublicSpaceSerializer))
     @check_perms(["main.view_publicspace"])
     def get(self, request):
         params = PublicSpaceFilterParams.check(request.GET)
@@ -29,7 +30,7 @@ class PublicSpaceListView(APIView):
         except Exception:
             return Response({"message": "Internal server error"}, status=500)
 
-    @public_space_swagger()
+    @extend_schema(request=PublicSpaceSerializer, responses={201: PublicSpaceSerializer})
     @check_perms(["main.add_publicspace"])
     def post(self, request):
         data = with_tenant(request)
@@ -40,7 +41,7 @@ class PublicSpaceListView(APIView):
 
 
 class PublicSpaceDetailView(APIView):
-    @public_space_swagger()
+    @extend_schema(responses=PublicSpaceSerializer)
     @check_perms(["main.view_publicspace"])
     def get(self, request, pk):
         queryset = PublicSpace.objects.with_status().filter(tenant_id=request.user.tenant_id)  # pyright: ignore
@@ -48,7 +49,7 @@ class PublicSpaceDetailView(APIView):
         serializer = PublicSpaceSerializer(instance)
         return Response(serializer.data)
 
-    @public_space_swagger()
+    @extend_schema(request=PublicSpaceSerializer, responses=PublicSpaceSerializer)
     @check_perms(["main.change_publicspace"])
     def put(self, request, pk):
         data = with_tenant(request)
@@ -58,7 +59,6 @@ class PublicSpaceDetailView(APIView):
         serializer.save()
         return Response(serializer.data)
 
-    @public_space_swagger()
     @check_perms(["main.delete_publicspace"])
     def delete(self, request, pk):
         instance = get_object_or_404(PublicSpace, id=pk, tenant_id=request.user.tenant_id)

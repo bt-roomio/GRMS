@@ -1,7 +1,9 @@
 from djangochannelsrestframework.observer.generics import action
 
+from core.schema import paginated
 from fleet.models import FleetNode
 from fleet.serializers.fleet_node import FleetNodeFilterParams, FleetNodeSerializer
+from shuttle.asyncapi import ws_schema
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
 
 
@@ -27,10 +29,14 @@ class FleetNodeConsumer(BaseGenericAsyncAPIConsumer):
 
         return query
 
+    @ws_schema(query_params=FleetNodeFilterParams, reply=paginated(FleetNodeSerializer))
     @action()
     async def list(self, **kwargs):
         return await self.send_list_paginated(**kwargs), 200
 
+    @ws_schema(
+        query_params=FleetNodeFilterParams, reply=paginated(FleetNodeSerializer), push=paginated(FleetNodeSerializer)
+    )
     @action()
     async def list_subscribe(self, **kwargs):
         await self.send_list_paginated(**kwargs)

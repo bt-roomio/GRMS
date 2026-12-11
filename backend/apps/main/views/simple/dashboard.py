@@ -1,5 +1,4 @@
-from drf_yasg import openapi
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -20,15 +19,7 @@ class DashboardQuickListView(TenantCachedMixin, APIView):
             ).values("id", "title")
         )
 
-    @swagger_auto_schema(
-        tags=["Main, Simple"],
-        query_serializer=DashboardQuickFilterParams(),
-        responses={
-            200: openapi.Response(
-                description="Success", examples={"application/json": [{"id": "uuid", "title": "string"}]}
-            )
-        },
-    )
+    @extend_schema(parameters=[DashboardQuickFilterParams])
     @check_perms(["main.view_dashboard"])
     def get(self, request):
         params = DashboardQuickFilterParams.check(request.GET)

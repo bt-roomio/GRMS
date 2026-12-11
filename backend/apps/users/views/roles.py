@@ -1,4 +1,4 @@
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import get_object_or_404
 from rest_framework.views import APIView, Response
@@ -6,7 +6,6 @@ from rest_framework.views import APIView, Response
 from core.utils.permission import check_perms
 from users.models import Role
 from users.serializers.role import RoleSerializer, RoleSimpleSerializer
-from users.swagger.roles import RoleDetailSwagger, RolesSwagger
 from users.utils.tenant_access import available_tenants_qs, scoped_tenant_ids
 
 
@@ -38,7 +37,7 @@ def resolve_role_tenant_id(request):
 
 
 class RolesListView(APIView):
-    @swagger_auto_schema(tags=["Users, Role"], operation_description="Getting all user roles.", responses=RolesSwagger)
+    @extend_schema(responses=RoleSerializer(many=True))
     @check_perms(["users.view_role"])
     def get(self, request):
         instance = Role.objects.list(
@@ -48,12 +47,7 @@ class RolesListView(APIView):
         serializer = RoleSerializer(instance, many=True)
         return Response(serializer.data)
 
-    @swagger_auto_schema(
-        tags=["Users, Role"],
-        operation_description="Creating a role for exactly tenant.",
-        responses=RoleDetailSwagger,
-        request_body=RoleSerializer,
-    )
+    @extend_schema(responses={201: RoleSerializer}, request=RoleSerializer)
     @check_perms(["users.add_role"])
     def post(self, request):
         is_superuser = request.user.is_superuser
@@ -69,12 +63,12 @@ class RolesListView(APIView):
 
 
 class RoleDetailView(APIView):
-    @swagger_auto_schema(tags=["Users, Role"], responses=RoleDetailSwagger)
+    @extend_schema(responses=RoleSimpleSerializer)
     @check_perms(["users.view_role"])
     def get(self, request, pk):
         return Response(RoleSimpleSerializer(get_role_for(request, pk)).data)
 
-    @swagger_auto_schema(tags=["Users, Role"], responses=RoleDetailSwagger)
+    @extend_schema(request=RoleSerializer, responses=RoleSerializer)
     @check_perms(["users.change_role"])
     def put(self, request, pk):
         instance = get_role_for(request, pk)
@@ -83,7 +77,6 @@ class RoleDetailView(APIView):
         serializer.save()
         return Response(serializer.data)
 
-    @swagger_auto_schema(tags=["Users, Role"], responses={})
     @check_perms(["users.delete_role"])
     def delete(self, request, pk):
         get_role_for(request, pk).delete()

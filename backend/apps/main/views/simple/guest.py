@@ -1,5 +1,4 @@
-from drf_yasg import openapi
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -21,16 +20,7 @@ class GuestQuickListView(TenantCachedMixin, APIView):
             ).values("id", "name", "lastname", "room_id")
         )
 
-    @swagger_auto_schema(
-        tags=["Main, Simple"],
-        query_serializer=GuestQuickFilterParams(),
-        responses={
-            200: openapi.Response(
-                description="Success",
-                examples={"application/json": [{"id": "uuid", "name": "string", "lastname": "string"}]},
-            )
-        },
-    )
+    @extend_schema(parameters=[GuestQuickFilterParams])
     @check_perms(["main.view_guest"])
     def get(self, request):
         params = GuestQuickFilterParams.check(request.GET)

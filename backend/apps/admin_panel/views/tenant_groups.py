@@ -1,16 +1,12 @@
-from admin_panel.swagger.tenant_groups import (
-    AdminTenantGroupCreateSwagger,
-    AdminTenantGroupDetailSwagger,
-    AdminTenantGroupListSwagger,
-)
 from admin_panel.utils.scope import scoped_groups
 
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import IsSuperUser
 from main.models import TenantGroup
@@ -27,13 +23,7 @@ from users.models import User
 class AdminTenantGroupListView(APIView):
     permission_classes = (IsSuperUser,)
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        responses=AdminTenantGroupListSwagger,
-        query_serializer=TenantGroupFilterParams,
-        security=[{"Bearer": []}],
-        operation_description="**Superuser only.** Returns all hotel chains.",
-    )
+    @extend_schema(parameters=[TenantGroupFilterParams], responses=paginated(TenantGroupSerializer))
     def get(self, request):
         params = TenantGroupFilterParams.check(request.query_params)
         queryset = scoped_groups(request).list(
@@ -45,16 +35,7 @@ class AdminTenantGroupListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size"))
         return Response(data)
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        request_body=CreateTenantGroupSerializer,
-        responses=AdminTenantGroupCreateSwagger,
-        security=[{"Bearer": []}],
-        operation_description=(
-            "**Superuser only.** Creates a hotel chain together with its administrator "
-            "— a superuser pinned to the chain, who then manages only its hotels."
-        ),
-    )
+    @extend_schema(request=CreateTenantGroupSerializer, responses={201: TenantGroupSerializer})
     def post(self, request):
         if request.user.tenant_group_id:
             raise PermissionDenied("A chain admin cannot create another chain.")
@@ -67,24 +48,13 @@ class AdminTenantGroupListView(APIView):
 class AdminTenantGroupDetailView(APIView):
     permission_classes = (IsSuperUser,)
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        responses=AdminTenantGroupDetailSwagger,
-        security=[{"Bearer": []}],
-        operation_description="**Superuser only.** Returns a single hotel chain.",
-    )
+    @extend_schema(responses=TenantGroupSerializer)
     def get(self, request, group_id):
         group = get_object_or_404(scoped_groups(request).count_tenants(), pk=group_id)
         user = User.objects.active().filter(tenant_group=group, is_superuser=True).order_by("date_joined").first()
         return Response(TenantGroupSerializer(group, context={"user": user}).data)
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        request_body=UpdateTenantGroupSerializer,
-        responses=AdminTenantGroupDetailSwagger,
-        security=[{"Bearer": []}],
-        operation_description="**Superuser only.** Updates a hotel chain.",
-    )
+    @extend_schema(request=UpdateTenantGroupSerializer, responses=TenantGroupSerializer)
     def put(self, request, group_id):
         group = get_object_or_404(scoped_groups(request).count_tenants(), pk=group_id)
         serializer = UpdateTenantGroupSerializer(group, data=request.data, partial=True)
@@ -93,15 +63,6 @@ class AdminTenantGroupDetailView(APIView):
         user = User.objects.active().filter(tenant_group=group, is_superuser=True).order_by("date_joined").first()
         return Response(TenantGroupSerializer(group, context={"user": user}).data)
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        responses={204: "Deleted", 404: "Tenant group not found"},
-        security=[{"Bearer": []}],
-        operation_description=(
-            "**Superuser only.** Deletes a chain. Its hotels survive and become standalone; "
-            "its admins are deactivated so that none of them is left as an unpinned superuser."
-        ),
-    )
     def delete(self, request, group_id):
         if request.user.tenant_group_id:
             raise PermissionDenied("A chain admin cannot delete their own chain.")

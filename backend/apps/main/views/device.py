@@ -1,18 +1,18 @@
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from access_manager.models import NeedSyncDevice
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from main.models import Device, DevicePublicSpaces, Room
 from main.serializers.device import DeviceFilterParams, DeviceSerializer
-from main.swagger.device import DeviceDetailSwagger, DeviceSwagger
 
 
 class DeviceListView(APIView):
-    @swagger_auto_schema(tags=["Main, Device"], responses=DeviceSwagger, query_serializer=DeviceFilterParams())
+    @extend_schema(responses=paginated(DeviceSerializer), parameters=[DeviceFilterParams])
     @check_perms(["main.view_device"])
     def get(self, request):
         params = DeviceFilterParams.check(request.GET)
@@ -29,7 +29,7 @@ class DeviceListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size"))  # pyright: ignore
         return Response(data)
 
-    @swagger_auto_schema(tags=["Main, Device"], responses=DeviceSwagger, request_body=DeviceSerializer)
+    @extend_schema(responses={201: DeviceSerializer}, request=DeviceSerializer)
     @check_perms(["main.add_device"])
     def post(self, request):
         tenant_id = request.user.tenant_id
@@ -42,7 +42,7 @@ class DeviceListView(APIView):
 
 
 class DeviceDetailView(APIView):
-    @swagger_auto_schema(tags=["Main, Device"], responses=DeviceDetailSwagger)
+    @extend_schema(responses=DeviceSerializer)
     @check_perms(["main.view_device"])
     def get(self, request, pk):
         queryset = Device.objects.select_related("device_profile", "credentials").filter(is_active=True)
@@ -50,7 +50,7 @@ class DeviceDetailView(APIView):
         serializer = DeviceSerializer(device)
         return Response(serializer.data)
 
-    @swagger_auto_schema(tags=["Main, Device"], responses=DeviceDetailSwagger, request_body=DeviceSerializer)
+    @extend_schema(responses=DeviceSerializer, request=DeviceSerializer)
     @check_perms(["main.change_device"])
     def put(self, request, pk):
         device = get_object_or_404(Device, pk=pk, tenant_id=request.user.tenant_id, is_active=True)
@@ -59,7 +59,6 @@ class DeviceDetailView(APIView):
         serializer.save(tenant_id=request.user.tenant_id)
         return Response(serializer.data)
 
-    @swagger_auto_schema(tags=["Main, Device"], responses={})
     @check_perms(["main.delete_device"])
     def delete(self, request, pk):
         device = get_object_or_404(Device, pk=pk, tenant_id=request.user.tenant_id, is_active=True)

@@ -3,7 +3,7 @@ from uuid import UUID
 
 from django.utils import timezone
 
-from drf_yasg.utils import swagger_serializer_method
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from core.utils.date import to_datetime
@@ -109,26 +109,8 @@ class GlobalSettingsRoomFilterParams(ValidatorSerializer):
         return blocks
 
 
-class GlobalSettingsRoomFilterParamsSwagger(serializers.Serializer):
-    """Swagger-only description of GlobalSettingsRoomFilterParams."""
-
-    room_types = serializers.CharField(required=False, help_text="Comma-separated room type ids: id1,id2")
-    blocks = serializers.ListField(
-        child=serializers.CharField(),
-        required=False,
-        help_text=(
-            "Repeated per rule, rules are combined with OR: <block>:<floor>,<floor> (e.g. 1:1,2,3). "
-            "A block without floors selects all of it, :<floor>,<floor> selects the floors in every block."
-        ),
-    )
-    search_field = serializers.ChoiceField(
-        choices=tuple(GlobalSettingsRoomFilterParams.SEARCH_FIELD_MAP), required=False
-    )
-    search_value = serializers.CharField(required=False, help_text="Case-insensitive substring, needs search_field.")
-
-
 class GlobalSettingsRoomTemplateSerializer(serializers.Serializer):
-    """Swagger-only description of ``GlobalSettingsRoomSerializer.template``."""
+    """Schema of ``GlobalSettingsRoomSerializer.template`` (documentation only)."""
 
     id = serializers.UUIDField()
     name = serializers.CharField(allow_null=True)
@@ -149,7 +131,7 @@ class GlobalSettingsRoomSerializer(serializers.Serializer):
     device = serializers.JSONField()
     template = serializers.SerializerMethodField()
 
-    def get_room_type(self, row):
+    def get_room_type(self, row) -> dict | None:
         if row["type_id"] is None:
             return None
         return {"id": row["type_id"], "title": row["type__title"]}
@@ -168,7 +150,7 @@ class GlobalSettingsRoomSerializer(serializers.Serializer):
         )
         return {str(template.id): template for template in templates}
 
-    @swagger_serializer_method(serializer_or_field=GlobalSettingsRoomTemplateSerializer(allow_null=True))
+    @extend_schema_field(GlobalSettingsRoomTemplateSerializer(allow_null=True))
     def get_template(self, row):
         applied = row["applied_template"]
         if not applied or not applied.get("id"):

@@ -9,7 +9,7 @@ class RoomLockKeySerializer(serializers.ModelSerializer):
     space_name = serializers.CharField(source="number")
     is_online = serializers.BooleanField(source="effective_device_status")
 
-    def get_space_type(self, _):
+    def get_space_type(self, _) -> str:
         return "Room"
 
     class Meta:
@@ -23,7 +23,7 @@ class PublicSpaceLockKeySerializer(serializers.ModelSerializer):
     space_name = serializers.CharField(source="name")
     is_online = serializers.BooleanField(source="effective_device_status")
 
-    def get_space_type(self, _):
+    def get_space_type(self, _) -> str:
         return "PublicSpace"
 
     class Meta:

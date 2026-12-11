@@ -1,15 +1,14 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework.parsers import JSONParser
 from rest_framework.views import APIView, Response
 
-from core.rabbitmq.config import connect_to_rabbitmq, send_to_rabbitmq
+from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
 from core.utils.permission import check_perms
 from main.models import Device
 from main.utils.save_attributes import save_attributes
 from shuttle.models import AttributeKv, Relation, TsKvDictionary, TsKvLatest
 from shuttle.serializers.attributes import AttributeKvPath, AttributesChangeFilterPath, AttributesChangeSerializer
 from shuttle.serializers.tag import TagFilterParams, TagFilterPath
-from shuttle.swagger.attributes_change import swagger_attributes_change
-from shuttle.swagger.tag import tag_swagger
 from shuttle.utils.attributes_message import build_attributes_message
 from shuttle.utils.dynamic_model_query import dynamic_query
 from shuttle.utils.find_compatible_field import find_compatible_field
@@ -20,7 +19,7 @@ from shuttle.views.json_rpc import prepare_mqtt_request
 class AttributeListView(APIView):
     parser_classes = (JSONParser,)
 
-    @tag_swagger()
+    @extend_schema(parameters=[TagFilterParams])
     @check_perms(["shuttle.view_attributelist"])
     def get(self, request, **kwargs):
         path = TagFilterPath.check(kwargs)
@@ -53,7 +52,6 @@ class AttributeListView(APIView):
 
         return Response(result)
 
-    @tag_swagger()
     @check_perms(["shuttle.add_attributelist"])
     def post(self, request, *args, **kwargs):
         path = AttributeKvPath(data=kwargs)
@@ -85,13 +83,13 @@ def send_rabbit_mq_attributes(path_device_id, available_fields):
         try:
             send_to_rabbitmq(channel, message)
         finally:
-            channel.connection.close()
+            close_rabbitmq(channel)
 
 
 class AttributesChangeRPCView(APIView):
     parser_classes = (JSONParser,)
 
-    @swagger_attributes_change()
+    @extend_schema(request=AttributesChangeSerializer(many=True))
     @check_perms(["shuttle.add_attributerpc"])
     def post(self, request, *args, **kwargs):
         path = AttributesChangeFilterPath.check(kwargs)

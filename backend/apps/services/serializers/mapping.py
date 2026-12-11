@@ -120,7 +120,7 @@ class MappingProfileWriteSerializer(serializers.ModelSerializer):
 
     def get_fields(self):
         fields = super().get_fields()
-        if "tenant_id" in self.context:  # absent when drf-yasg builds the schema
+        if "tenant_id" in self.context:  # absent when drf-spectacular builds the schema
             tenant_id = self.context["tenant_id"]
             fields["room_types"].child_relation.queryset = RoomType.objects.filter(tenant_id=tenant_id)
             fields["devices"].child_relation.queryset = Device.objects.filter(tenant_id=tenant_id)

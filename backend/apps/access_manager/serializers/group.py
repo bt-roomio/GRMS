@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from access_manager.models import Group, GroupPublicSpace, GroupRoom, TypeChoices
@@ -8,6 +9,7 @@ from main.models import PublicSpace, Room
 from users.serializers.user import SimpleUserSerializer
 
 
+@extend_schema_field(serializers.ChoiceField(choices=[choice.name for choice in TypeChoices]))
 class TypeChoiceField(serializers.Field):
     """
     A read/write field that:

@@ -2,14 +2,19 @@ from asgiref.sync import sync_to_async
 from djangochannelsrestframework.observer.generics import action
 
 from main.models import Device
+from shuttle.asyncapi import ws_schema
 from shuttle.models import TsKvDictionary, TsKvLatest
-from shuttle.serializers.emergency_status import DeviceTelemetrySerializer, EmergencyStatusFilterParams
+from shuttle.serializers.emergency_status import (
+    EmergencyDeviceSerializer,
+    EmergencyStatusFilterParams,
+    EmergencyUpdateSerializer,
+)
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
 
 
 class EmergencyStatus(BaseGenericAsyncAPIConsumer):
     queryset = Device.objects.all()
-    serializer_class = DeviceTelemetrySerializer
+    serializer_class = EmergencyDeviceSerializer
 
     def get_queryset(self, **kwargs):
         query = super().get_queryset(**kwargs)
@@ -22,6 +27,7 @@ class EmergencyStatus(BaseGenericAsyncAPIConsumer):
         )
         return query
 
+    @ws_schema(query_params=EmergencyStatusFilterParams, reply=EmergencyDeviceSerializer(many=True))
     @action()
     async def list(self, **kwargs):
         params = kwargs.get("query_params")
@@ -174,6 +180,7 @@ class EmergencyStatus(BaseGenericAsyncAPIConsumer):
         await self.reply(data=result, action=sub.get("action"), request_id=request_id)
         self.subscribers[request_id]["response"][key] = result
 
+    @ws_schema(query_params=EmergencyStatusFilterParams, push=EmergencyUpdateSerializer)
     @action()
     async def subscribe(self, request_id, action, **kwargs):
         await self.add_group(f"emergency_status_{self.tenant_id}")

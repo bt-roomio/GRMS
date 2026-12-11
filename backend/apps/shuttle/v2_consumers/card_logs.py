@@ -3,6 +3,8 @@ from djangochannelsrestframework.mixins import action
 
 from access_manager.models import CardLog
 from access_manager.serializers.card_log import CardLogFilterParams, CardLogSerializer
+from core.schema import paginated
+from shuttle.asyncapi import ws_schema
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
 
 
@@ -41,6 +43,7 @@ class CardLogConsumer(BaseGenericAsyncAPIConsumer):
             data = await sync_to_async(self.get_data_paginated)(query_params=params.get("query_params"))
             await self.reply(data=data, action="list_subscribe", request_id=request_id)
 
+    @ws_schema(query_params=CardLogFilterParams, reply=paginated(CardLogSerializer), push=paginated(CardLogSerializer))
     @action()
     async def list_subscribe(self, **kwargs):
         await self.send_list_paginated(**kwargs)

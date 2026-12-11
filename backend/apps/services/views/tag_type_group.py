@@ -1,10 +1,12 @@
 from django.db.models import ProtectedError
 
+from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from services.models import TagTypeGroup
@@ -13,17 +15,10 @@ from services.serializers.tag_type_group import (
     TagTypeGroupSerializer,
     TagTypeGroupWriteSerializer,
 )
-from services.swagger.tag_type_group import (
-    tag_type_group_swagger_create,
-    tag_type_group_swagger_delete,
-    tag_type_group_swagger_list,
-    tag_type_group_swagger_retrieve,
-    tag_type_group_swagger_update,
-)
 
 
 class TagTypeGroupListView(APIView):
-    @tag_type_group_swagger_list()
+    @extend_schema(parameters=[TagTypeGroupFilterSerializer], responses=paginated(TagTypeGroupSerializer))
     @check_perms(["services.view_tagtypegroup"])
     def get(self, request):
         params = TagTypeGroupFilterSerializer.parse(request.query_params)
@@ -32,7 +27,7 @@ class TagTypeGroupListView(APIView):
         data = pagination(queryset, serializer, params.page, params.size)
         return Response(data)
 
-    @tag_type_group_swagger_create()
+    @extend_schema(request=TagTypeGroupWriteSerializer, responses={201: TagTypeGroupSerializer})
     @check_perms(["services.add_tagtypegroup"])
     def post(self, request):
         tenant_id = request.user.tenant_id
@@ -48,12 +43,12 @@ class TagTypeGroupDetailView(APIView):
     def get_own_object(self, request, pk):
         return get_object_or_404(TagTypeGroup.objects.by_tenant(request.user.tenant_id), pk=pk)
 
-    @tag_type_group_swagger_retrieve()
+    @extend_schema(responses=TagTypeGroupSerializer)
     @check_perms(["services.view_tagtypegroup"])
     def get(self, request, pk):
         return Response(TagTypeGroupSerializer(self.get_own_object(request, pk)).data)
 
-    @tag_type_group_swagger_update()
+    @extend_schema(request=TagTypeGroupWriteSerializer, responses=TagTypeGroupSerializer)
     @check_perms(["services.change_tagtypegroup"])
     def put(self, request, pk):
         instance = self.get_own_object(request, pk)
@@ -63,7 +58,6 @@ class TagTypeGroupDetailView(APIView):
         instance = serializer.save(updated_by=request.user)
         return Response(TagTypeGroupSerializer(instance).data)
 
-    @tag_type_group_swagger_delete()
     @check_perms(["services.delete_tagtypegroup"])
     def delete(self, request, pk):
         try:

@@ -1,11 +1,11 @@
 import logging
 from typing import cast
 
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from access_manager.serializers.staff_card import StaffCardRequestData, StaffCardRequestSerializer
-from access_manager.swagger.staff_card import staff_card_swagger
 from access_manager.utilits.check_card_assignment import get_card_assignments
 from access_manager.utilits.dispatch_card_rpc import dispatch_card_rpc
 from main.utils.access_context import get_staff_access_context
@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 class StaffCardView(APIView):
-    @staff_card_swagger()
+    @extend_schema(request=StaffCardRequestSerializer)
     def post(self, request):
         serializer = StaffCardRequestSerializer(data=request.data, context={"tenant_id": request.user.tenant_id})
         serializer.is_valid(raise_exception=True)

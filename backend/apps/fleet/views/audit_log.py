@@ -1,15 +1,16 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework.views import APIView, Response
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from fleet.models import FleetAuditLog, FleetNode
 from fleet.serializers.audit_log import FleetAuditLogFilterParams, FleetAuditLogSerializer
-from fleet.swagger.audit_log import audit_log_swagger
 from fleet.utils.scope import tenant_scope
 
 
 class FleetNodeAuditLogView(APIView):
-    @audit_log_swagger()
+    @extend_schema(parameters=[FleetAuditLogFilterParams], responses=paginated(FleetAuditLogSerializer))
     @check_perms(["fleet.view_fleetnode"])
     def get(self, request, pk):
         node = FleetNode.objects.get_node(pk, tenant_scope(request))

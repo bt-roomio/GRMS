@@ -2,15 +2,21 @@ from djangochannelsrestframework.mixins import ListModelMixin, action
 
 from rest_framework.fields import ValidationError
 
+from core.schema import paginated
+from shuttle.asyncapi import WsAction, both, either, point, ws_schema
 from shuttle.models import TsKvLatest
 from shuttle.serializers.ts_kv_latest import TsKvLatestFilterParams, TsKvLatestSerializer
 from shuttle.utils.get_non_null_field import get_non_null_column
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
 
+QUERY_PARAMS = both(TsKvLatestFilterParams, {"properties": {"with_pagination": {"type": "boolean", "default": False}}})
+LATEST = either(TsKvLatestSerializer(many=True), paginated(TsKvLatestSerializer))
+
 
 class TsKvLatestConsumer(ListModelMixin, BaseGenericAsyncAPIConsumer):
     queryset = TsKvLatest.objects.all()
     serializer_class = TsKvLatestSerializer
+    ws_actions = {"list": WsAction(query_params=TsKvLatestFilterParams, reply=TsKvLatestSerializer(many=True))}
 
     def get_queryset(self, **kwargs):
         query = super().get_queryset(**kwargs)
@@ -63,6 +69,7 @@ class TsKvLatestConsumer(ListModelMixin, BaseGenericAsyncAPIConsumer):
                 return True
         return False
 
+    @ws_schema(query_params=TsKvLatestFilterParams, push=point())
     @action()
     async def subscribe(self, request_id, action, query_params, **kwargs):
         device_id = query_params.get("device")
@@ -77,6 +84,7 @@ class TsKvLatestConsumer(ListModelMixin, BaseGenericAsyncAPIConsumer):
     async def unsubscribe(self, request_id, **kwargs):
         self.subscribers.pop(request_id, None)
 
+    @ws_schema(query_params=QUERY_PARAMS, reply=LATEST, push=LATEST)
     @action()
     async def list_subscribe(self, request_id, action, query_params, **kwargs):
         await self.check_device_access(query_params.get("device"))

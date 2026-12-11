@@ -1,5 +1,7 @@
 from djangochannelsrestframework.observer.generics import action
 
+from core.schema import paginated
+from shuttle.asyncapi import ws_schema
 from shuttle.models import TsKv
 from shuttle.serializers.ts_kv import TagLogsFilterParams, TsKvSerializer
 from shuttle.utils.get_non_null_field import get_non_null_column
@@ -51,6 +53,7 @@ class TagLogsConsumer(BaseGenericAsyncAPIConsumer):
             if result.get("key_name") == key:
                 return result.get("value") == value
 
+    @ws_schema(query_params=TagLogsFilterParams, reply=paginated(TsKvSerializer), push=paginated(TsKvSerializer))
     @action()
     async def list_subscribe(self, request_id, query_params, action):
         await self.check_device_access(query_params.get("device"))
