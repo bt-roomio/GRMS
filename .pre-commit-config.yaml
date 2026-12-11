@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
@@ -29,7 +29,7 @@ repos:
       - id: gitleaks
 
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.6
+    rev: 0.13.14
     hooks:
       # Re-locks when pyproject.toml changed without uv.lock; CI's `uv sync --frozen` would fail otherwise.
       - id: uv-lock
@@ -37,7 +37,7 @@ repos:
         files: ^backend/(pyproject\.toml|uv\.lock)$
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.0
+    rev: v0.17.7
     hooks:
       - id: ruff-check
         args: [--fix]

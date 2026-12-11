@@ -1,4 +1,6 @@
-FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+# uv and Python pinned together. Astral publishes versioned images for Debian 13 (trixie) only:
+# the floating bookworm tags stopped updating at uv 0.9.30 / Python 3.13.11 (February 2026).
+FROM ghcr.io/astral-sh/uv:0.13.14-python3.13-trixie-slim
 
 ENV UV_COMPILE_BYTECODE=1 \
   UV_LINK_MODE=copy \
