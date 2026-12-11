@@ -281,7 +281,7 @@ Key variables (see `deploy/env.example` for the compose stack and `backend/.env`
 ## CI/CD
 
 GitLab CI pipeline (`.gitlab-ci.yml`) with stages:
-1. **test** - `uv sync --frozen` + `uv run python manage.py test` against TimescaleDB (2.32.2-pg18) and Redis 8 (uv image, Python 3.12)
+1. **test** - `uv sync --frozen` + `uv run python manage.py test` against TimescaleDB (2.32.2-pg18) and Redis 8 (uv image, Python 3.13)
 2. **build** - Build Docker image, push to GitLab registry (dev/latest tags)
 3. **staging** - Manual deployments to leto (dev environment)
 4. **production** - Manual deployments to grms (via jump host) and cloud environments

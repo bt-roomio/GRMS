@@ -9,7 +9,7 @@ variables:
 
 test:
   stage: test
-  image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+  image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
   interruptible: true
   services:
     - name: timescale/timescaledb:2.32.2-pg18
@@ -43,7 +43,7 @@ test:
 # without `pre-commit install` is still checked.
 pre-commit:
   stage: test
-  image: ghcr.io/astral-sh/uv:python3.12-bookworm
+  image: ghcr.io/astral-sh/uv:python3.13-bookworm
   interruptible: true
   variables:
     PRE_COMMIT_HOME: .pre-commit-cache
