@@ -13,7 +13,6 @@ from core.utils.permission import check_perms
 from main.models import Device
 from services.utils.const import HOTEZA
 from shuttle.models import ControllerFile, Relation, RPCMessage
-from shuttle.swagger.rpc import json_rpc_swagger
 from shuttle.utils.parse_json import parse_json
 from shuttle.utils.permissions import WhiteListOrIsAuthenticated
 
@@ -23,7 +22,6 @@ logger = logging.getLogger(__name__)
 class JsonRPCView(APIView):
     permission_classes = (WhiteListOrIsAuthenticated,)
 
-    @json_rpc_swagger()
     @check_perms(["shuttle.send_jsonrpc"])
     def post(self, request, **kwargs):
         kwargs = self.handle_params(**kwargs)

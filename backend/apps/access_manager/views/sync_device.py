@@ -1,6 +1,7 @@
 import logging
 import time
 
+from drf_spectacular.utils import extend_schema
 from rest_framework.fields import ValidationError
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
@@ -12,12 +13,6 @@ from access_manager.serializers.need_sync import (
     SimpleNeedSyncDeviceSerializer,
     SyncDeviceSerializer,
 )
-from access_manager.swagger.sync_device import (
-    sync_device_delete_by_device_swagger,
-    sync_device_delete_swagger,
-    sync_device_get_swagger,
-    sync_device_swagger,
-)
 from access_manager.tasks.sync_device import sync_devices_task
 from main.models import Device
 
@@ -25,7 +20,6 @@ logger = logging.getLogger(__name__)
 
 
 class SyncDeviceByDeviceDetailView(APIView):
-    @sync_device_delete_by_device_swagger()
     def delete(self, request, device_id):
         removed_sync = NeedSyncDevice.objects.filter(device_id=device_id, need_sync=True).update(need_sync=False)
         if not removed_sync:
@@ -34,7 +28,6 @@ class SyncDeviceByDeviceDetailView(APIView):
 
 
 class SyncDeviceDetailView(APIView):
-    @sync_device_delete_swagger()
     def delete(self, request, pk):
         instance = get_object_or_404(NeedSyncDevice, pk=pk)
         if not instance.need_sync:
@@ -45,7 +38,7 @@ class SyncDeviceDetailView(APIView):
 
 
 class SyncDeviceView(APIView):
-    @sync_device_get_swagger()
+    @extend_schema(parameters=[NeedSyncDeviceHttpFilterParams], responses=SimpleNeedSyncDeviceSerializer(many=True))
     def get(self, request):
         params = NeedSyncDeviceHttpFilterParams.check(request.GET)
         card = params.get("card_id", None)
@@ -66,7 +59,7 @@ class SyncDeviceView(APIView):
         )
         return Response(serializer.data, 200)
 
-    @sync_device_swagger()
+    @extend_schema(request=SyncDeviceSerializer)
     def post(self, request):
         serializer = SyncDeviceSerializer(data=request.data)
         user_id = str(request.user.id)

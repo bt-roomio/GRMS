@@ -1,18 +1,16 @@
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.views import APIView, Response
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from main.models import WidgetType
 from main.serializers.widget_type import WidgetTypeFilterParams, WidgetTypeSerializer
-from main.swagger.widget_type import WidgetTypeDetailSwagger, WidgetTypeSwagger
 
 
 class WidgetTypeListView(APIView):
-    @swagger_auto_schema(
-        tags=["Main, WidgetType"], responses=WidgetTypeSwagger, query_serializer=WidgetTypeFilterParams()
-    )
+    @extend_schema(responses=paginated(WidgetTypeSerializer), parameters=[WidgetTypeFilterParams])
     @check_perms(["main.view_widgettype"])
     def get(self, request):
         params = WidgetTypeFilterParams.check(request.GET)
@@ -21,7 +19,7 @@ class WidgetTypeListView(APIView):
         data = pagination(instance, serializer, params.get("page"), params.get("size"))  # pyright: ignore
         return Response(data)
 
-    @swagger_auto_schema(tags=["Main, WidgetType"], responses=WidgetTypeSwagger, request_body=WidgetTypeSerializer)
+    @extend_schema(responses={201: WidgetTypeSerializer}, request=WidgetTypeSerializer)
     @check_perms(["main.add_widgettype"])
     def post(self, request):
         serializer = WidgetTypeSerializer(data=request.data)
@@ -31,16 +29,14 @@ class WidgetTypeListView(APIView):
 
 
 class WidgetTypeDetailView(APIView):
-    @swagger_auto_schema(tags=["Main, WidgetType"], responses=WidgetTypeDetailSwagger)
+    @extend_schema(responses=WidgetTypeSerializer)
     @check_perms(["main.view_widgettype"])
     def get(self, request, pk):
         instance = get_object_or_404(WidgetType, id=pk)
         serializer = WidgetTypeSerializer(instance)
         return Response(serializer.data)
 
-    @swagger_auto_schema(
-        tags=["Main, WidgetType"], responses=WidgetTypeDetailSwagger, request_body=WidgetTypeSerializer
-    )
+    @extend_schema(responses=WidgetTypeSerializer, request=WidgetTypeSerializer)
     @check_perms(["main.change_widgettype"])
     def put(self, request, pk):
         instance = get_object_or_404(WidgetType, id=pk)
@@ -49,7 +45,6 @@ class WidgetTypeDetailView(APIView):
         serializer.save()
         return Response(serializer.data)
 
-    @swagger_auto_schema(tags=["Main, WidgetType"], responses={})
     @check_perms(["main.delete_widgettype"])
     def delete(self, request, pk):
         instance = get_object_or_404(WidgetType, id=pk)

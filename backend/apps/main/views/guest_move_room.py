@@ -1,4 +1,4 @@
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -8,14 +8,7 @@ from main.serializers.guest import GuestMoveRoomFilterParams, GuestMoveRoomSeria
 
 
 class GuestMoveRoomListView(APIView):
-    @swagger_auto_schema(
-        tags=["Main, Guest Move Room"],
-        responses={
-            200: '"detail": "Guests moved successfully!"',
-            404: '"detail": "\'from_room\' guests doesn\'t exist!"',
-        },
-        query_serializer=GuestMoveRoomFilterParams(),
-    )
+    @extend_schema(parameters=[GuestMoveRoomFilterParams])
     @check_perms(["main.change_guestmoveroom"])
     def put(self, request):
         params = GuestMoveRoomFilterParams.check(request.GET)

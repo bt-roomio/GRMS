@@ -1,5 +1,6 @@
 import logging
 
+from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import ValidationError
 from rest_framework.views import APIView, Response
 
@@ -7,7 +8,6 @@ from core.utils.get_time import get_mil_sec
 from core.utils.permission import check_perms
 from fleet.models import FleetAuditLog, FleetNode
 from fleet.serializers.command import RunCommandSerializer
-from fleet.swagger.command import run_command_swagger
 from fleet.utils import ssh
 from fleet.utils.audit import client_ip, log_action
 from fleet.utils.exceptions import FleetError
@@ -24,7 +24,7 @@ class FleetNodeRunCommandView(APIView):
     curated action catalog, not here.
     """
 
-    @run_command_swagger()
+    @extend_schema(request=RunCommandSerializer)
     @check_perms(["fleet.exec_fleetnode"])
     def post(self, request, pk):
         node = FleetNode.objects.get_node(pk, tenant_scope(request))

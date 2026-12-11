@@ -1,13 +1,14 @@
 import logging
 import random
 
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.views import APIView, Response
 
 from access_manager.models import Card
 from access_manager.serializers.card import CardFilterParams, CardSerializer, DisconnectCardSerializer
-from access_manager.swagger.card import card_swagger, swagger_card_disconnect
 from access_manager.tasks.unplug_card import unplug
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.perform_request import with_tenant
 from core.utils.permission import check_perms
@@ -16,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class CardListView(APIView):
-    @card_swagger()
+    @extend_schema(parameters=[CardFilterParams], responses=paginated(CardSerializer))
     @check_perms(["access_manager.view_card"])
     def get(self, request):
         params = CardFilterParams.check(request.GET)
@@ -32,7 +33,7 @@ class CardListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size"))  # pyright: ignore
         return Response(data)
 
-    @card_swagger()
+    @extend_schema(request=CardSerializer, responses={201: CardSerializer})
     @check_perms(["access_manager.add_card"])
     def post(self, request):
         data = with_tenant(request)
@@ -45,14 +46,14 @@ class CardListView(APIView):
 
 
 class CardDetailView(APIView):
-    @card_swagger()
+    @extend_schema(responses=CardSerializer)
     @check_perms(["access_manager.view_card"])
     def get(self, request, pk):
         instance = get_object_or_404(Card, pk=pk, tenant_id=request.user.tenant_id)
         serializer = CardSerializer(instance)
         return Response(serializer.data)
 
-    @card_swagger()
+    @extend_schema(request=CardSerializer, responses=CardSerializer)
     @check_perms(["access_manager.change_card"])
     def put(self, request, pk):
         data = with_tenant(request)
@@ -62,7 +63,6 @@ class CardDetailView(APIView):
         serializer.save()
         return Response(serializer.data)
 
-    @card_swagger()
     @check_perms(["access_manager.delete_card"])
     def delete(self, request, pk):
         instance = get_object_or_404(Card, id=pk, tenant_id=request.user.tenant_id)
@@ -71,7 +71,7 @@ class CardDetailView(APIView):
 
 
 class DisconnectCardView(APIView):
-    @swagger_card_disconnect()
+    @extend_schema(request=DisconnectCardSerializer)
     def post(self, request):
         serializer = DisconnectCardSerializer(data=request.data, context={"user": request.user})
         serializer.is_valid(raise_exception=True)

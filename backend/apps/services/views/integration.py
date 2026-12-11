@@ -1,20 +1,17 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from services.models import Integration
 from services.serializers.integration import IntegrationParams, IntegrationSerializer
-from services.swagger.integration import (
-    integration_swagger_list,
-    integration_swagger_retrive,
-    integration_swagger_update,
-)
 
 
 class IntegrationListView(APIView):
-    @integration_swagger_list()
+    @extend_schema(responses=paginated(IntegrationSerializer), parameters=[IntegrationParams])
     def get(self, request):
         params = IntegrationParams.check(request.GET)
         page, size = params.pop("page"), params.pop("size")
@@ -25,14 +22,14 @@ class IntegrationListView(APIView):
 
 
 class IntegrationDetailView(APIView):
-    @integration_swagger_retrive()
+    @extend_schema(responses=IntegrationSerializer)
     @check_perms(["services.view_integration"])
     def get(self, request, pk):
         instance = get_object_or_404(Integration, pk=pk, is_active=True, enable=True, tenant_id=request.user.tenant_id)
         serializer = IntegrationSerializer(instance)
         return Response(serializer.data)
 
-    @integration_swagger_update()
+    @extend_schema(request=IntegrationSerializer, responses=IntegrationSerializer)
     @check_perms(["services.change_integration"])
     def put(self, request, pk):
         instance = get_object_or_404(Integration, pk=pk, is_active=True, enable=True, tenant_id=request.user.tenant_id)

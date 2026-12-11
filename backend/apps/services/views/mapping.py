@@ -1,10 +1,12 @@
 from django.db import IntegrityError, transaction
 
+from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from services.models import MappingProfile
@@ -14,17 +16,10 @@ from services.serializers.mapping import (
     MappingProfileWriteSerializer,
     race_error,
 )
-from services.swagger.mapping import (
-    mapping_profile_swagger_create,
-    mapping_profile_swagger_delete,
-    mapping_profile_swagger_list,
-    mapping_profile_swagger_retrieve,
-    mapping_profile_swagger_update,
-)
 
 
 class MappingProfileListView(APIView):
-    @mapping_profile_swagger_list()
+    @extend_schema(parameters=[MappingProfileFilterSerializer], responses=paginated(MappingProfileSerializer))
     @check_perms(["services.view_mappingprofile"])
     def get(self, request):
         params = MappingProfileFilterSerializer.parse(request.query_params)
@@ -41,7 +36,7 @@ class MappingProfileListView(APIView):
         data = pagination(queryset, serializer, params.page, params.size)
         return Response(data)
 
-    @mapping_profile_swagger_create()
+    @extend_schema(request=MappingProfileWriteSerializer, responses={201: MappingProfileSerializer})
     @check_perms(["services.add_mappingprofile"])
     def post(self, request):
         tenant_id = request.user.tenant_id
@@ -61,12 +56,12 @@ class MappingProfileDetailView(APIView):
     def get_own_object(self, request, pk):
         return get_object_or_404(MappingProfile.objects.by_tenant(request.user.tenant_id).with_rules(), pk=pk)
 
-    @mapping_profile_swagger_retrieve()
+    @extend_schema(responses=MappingProfileSerializer)
     @check_perms(["services.view_mappingprofile"])
     def get(self, request, pk):
         return Response(MappingProfileSerializer(self.get_own_object(request, pk)).data)
 
-    @mapping_profile_swagger_update()
+    @extend_schema(request=MappingProfileWriteSerializer, responses=MappingProfileSerializer)
     @check_perms(["services.change_mappingprofile"])
     def put(self, request, pk):
         tenant_id = request.user.tenant_id
@@ -82,7 +77,6 @@ class MappingProfileDetailView(APIView):
             raise race_error(exc) from exc
         return Response(MappingProfileSerializer(self.get_own_object(request, instance.pk)).data)
 
-    @mapping_profile_swagger_delete()
     @check_perms(["services.delete_mappingprofile"])
     def delete(self, request, pk):
         self.get_own_object(request, pk).delete()  # integrations using it fall back to GRMS values

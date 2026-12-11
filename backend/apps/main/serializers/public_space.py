@@ -1,5 +1,6 @@
 import logging
 
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from access_manager.utilits.cards_public_space import register_cards_for_public_space
@@ -30,6 +31,7 @@ class PublicSpaceSerializer(serializers.ModelSerializer):
         data["dashboard"] = SimpleDashboardSerializer(instance.dashboard).data if instance.dashboard else None
         return data
 
+    @extend_schema_field(SimpleDeviceSerializer(many=True))
     def get_devices(self, obj):
         if hasattr(obj, "prefetched_devices"):
             devices = [device_public_space.device for device_public_space in obj.prefetched_devices]
@@ -38,7 +40,7 @@ class PublicSpaceSerializer(serializers.ModelSerializer):
 
         return SimpleDeviceSerializer(devices, many=True).data
 
-    def get_status(self, obj):
+    def get_status(self, obj) -> bool:
         annotated = getattr(obj, "status", None)
         if annotated is not None:
             return bool(annotated)

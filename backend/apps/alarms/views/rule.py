@@ -1,5 +1,6 @@
 from django.db import transaction
 
+from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework.exceptions import NotFound
 from rest_framework.generics import get_object_or_404
 from rest_framework.views import APIView, Response
@@ -15,17 +16,8 @@ from alarms.serializers.rule import (
 )
 from alarms.serializers.rules import validate_profile_alarms
 from alarms.services.preview import preview
-from alarms.swagger.rule import (
-    bulk_swagger,
-    create_swagger,
-    delete_swagger,
-    list_swagger,
-    preview_swagger,
-    retrieve_swagger,
-    templates_swagger,
-    update_swagger,
-)
 from alarms.templates import catalogue
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from fleet.utils.scope import tenant_scope
@@ -56,7 +48,7 @@ class AlarmRuleListView(APIView):
     now, so editing one no longer means rewriting a whole device profile.
     """
 
-    @list_swagger()
+    @extend_schema(parameters=[AlarmRuleFilterParams], responses=paginated(AlarmRuleSerializer))
     @check_perms(["alarms.view_alarmrule"])
     def get(self, request):
         params = AlarmRuleFilterParams.check(request.GET)
@@ -71,7 +63,7 @@ class AlarmRuleListView(APIView):
         serializer = AlarmRuleSerializer(queryset, many=True)
         return Response(pagination(queryset, serializer, params.get("page"), params.get("size")))
 
-    @create_swagger()
+    @extend_schema(request=AlarmRuleSerializer, responses={201: AlarmRuleSerializer})
     @check_perms(["alarms.add_alarmrule"])
     def post(self, request):
         serializer = AlarmRuleSerializer(data=request.data, context={"request": request})
@@ -81,12 +73,12 @@ class AlarmRuleListView(APIView):
 
 
 class AlarmRuleDetailView(APIView):
-    @retrieve_swagger()
+    @extend_schema(responses=AlarmRuleSerializer)
     @check_perms(["alarms.view_alarmrule"])
     def get(self, request, pk):
         return Response(AlarmRuleSerializer(get_rule(request, pk)).data)
 
-    @update_swagger()
+    @extend_schema(request=AlarmRuleSerializer, responses=AlarmRuleSerializer)
     @check_perms(["alarms.change_alarmrule"])
     def put(self, request, pk):
         # Partial on purpose: flipping ``enabled`` should not require resending
@@ -101,7 +93,6 @@ class AlarmRuleDetailView(APIView):
         serializer.save(updated_by=request.user)
         return Response(serializer.data)
 
-    @delete_swagger()
     @check_perms(["alarms.delete_alarmrule"])
     def delete(self, request, pk):
         get_rule(request, pk).delete()
@@ -116,7 +107,7 @@ class AlarmRuleBulkView(APIView):
     its id and audit trail — while rules missing from the payload are deleted.
     """
 
-    @bulk_swagger()
+    @extend_schema(request=AlarmRuleBulkSerializer, responses=AlarmRuleSerializer(many=True))
     @check_perms(["alarms.change_alarmrule"])
     def post(self, request):
         data = AlarmRuleBulkSerializer.check(request.data)
@@ -160,7 +151,7 @@ class AlarmRulePreviewView(APIView):
     are evaluated against the profile's devices as of now.
     """
 
-    @preview_swagger()
+    @extend_schema(request=AlarmRulePreviewSerializer)
     @check_perms(["alarms.view_alarmrule"])
     def post(self, request):
         data = AlarmRulePreviewSerializer.check(request.data)
@@ -182,7 +173,9 @@ class AlarmRuleTemplateView(APIView):
     and the tests describing the same rules.
     """
 
-    @templates_swagger()
+    @extend_schema(
+        responses=inline_serializer("AlarmRuleTemplateList", {"results": AlarmRuleTemplateSerializer(many=True)})
+    )
     @check_perms(["alarms.view_alarmrule"])
     def get(self, request):
         return Response({"results": AlarmRuleTemplateSerializer(catalogue(), many=True).data})

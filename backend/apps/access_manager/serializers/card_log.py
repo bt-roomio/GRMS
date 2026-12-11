@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from rest_framework import serializers
 
 from access_manager.models import CardLog
@@ -31,34 +33,34 @@ class CardLogSerializer(serializers.ModelSerializer):
             "user_type",
         ]
 
-    def get_user_id(self, obj):
+    def get_user_id(self, obj) -> UUID | None:
         if obj.guest:
             return obj.guest.id
         elif obj.staff:
             return obj.staff.id
         return None
 
-    def get_user_name(self, obj):
+    def get_user_name(self, obj) -> str | None:
         if obj.guest:
             return f"{obj.guest.name} {obj.guest.lastname}"
         elif obj.staff:
             return obj.staff.get_name()
         return None
 
-    def get_user_type(self, obj):
+    def get_user_type(self, obj) -> str | None:
         if obj.guest:
             return "Guest"
         elif obj.staff:
             return "Staff"
         return None
 
-    def get_room_number(self, obj):
+    def get_room_number(self, obj) -> str | None:
         # Return the room number if device is linked to a room
         if obj.device and obj.device.room:
             return obj.device.room.number
         return None
 
-    def get_public_spaces(self, obj):
+    def get_public_spaces(self, obj) -> list[str]:
         # Return a list of connected public space names
         if obj.device:
             return [dps.public_space.name for dps in obj.device.device_public_spaces.select_related("public_space")]

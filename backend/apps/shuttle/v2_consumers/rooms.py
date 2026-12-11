@@ -2,9 +2,11 @@ from asgiref.sync import sync_to_async
 from djangochannelsrestframework.mixins import ListModelMixin, action
 from djangochannelsrestframework.observer import model_observer
 
+from core.schema import paginated
 from main.models import Room
 from main.querysets.room import RoomQuerySet
 from main.serializers.room import RoomFilterParams, RoomSerializer
+from shuttle.asyncapi import ANY_OBJECT, either, ws_schema
 from shuttle.constants import STATIC_KEYS
 from shuttle.utils.get_non_null_field import get_non_null_column
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
@@ -22,6 +24,7 @@ class RoomConsumer(ListModelMixin, BaseGenericAsyncAPIConsumer):
         self.changed_room_action = None
         await super().accept(*args, **kwargs)
 
+    @ws_schema(query_params=RoomFilterParams, reply=paginated(RoomSerializer))
     @action()
     def list(self, **kwargs):  # pyright: ignore
         res = self.get_data_paginated(**kwargs)
@@ -142,6 +145,11 @@ class RoomConsumer(ListModelMixin, BaseGenericAsyncAPIConsumer):
     def get_latest_room_activity(self, tenant_id=None, **kwargs):
         yield f"tenant-{tenant_id}"
 
+    @ws_schema(
+        query_params=ANY_OBJECT,
+        push=either(RoomSerializer, paginated(RoomSerializer)),
+        push_actions=("create", "update", "delete"),
+    )
     @action()
     async def subscribe(self, request_id, query_params, **kwargs):
         await self.get_latest_room_activity.subscribe(request_id=request_id, tenant_id=self.tenant_id)
@@ -185,6 +193,12 @@ class RoomConsumer(ListModelMixin, BaseGenericAsyncAPIConsumer):
     def get_list_activity(self, tenant_id=None, **kwargs):
         yield f"tenant-{tenant_id}"
 
+    @ws_schema(
+        query_params=RoomFilterParams,
+        reply=paginated(RoomSerializer),
+        push=paginated(RoomSerializer),
+        push_actions=("list_subscribe", "create", "update", "delete"),
+    )
     @action()
     async def list_subscribe(self, request_id, action, query_params, **kwargs):
         data = await self.send_list_paginated(action, query_params, request_id, **kwargs)

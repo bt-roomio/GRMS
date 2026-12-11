@@ -1,15 +1,15 @@
 from django.db.models import F, Q
 
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import get_object_or_404
 from rest_framework.views import APIView, Response
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from main.models import Dashboard, RoomType, Tenant
 from main.serializers.dashboard import DashboardFilterParams, DashboardSerializer, DashboardTypeSerializer
-from main.swagger.dashboard import DashboardDetailSwagger, DashboardSwagger
 
 
 def ensure_not_linked_to_room_types(instance):
@@ -27,7 +27,7 @@ def ensure_not_linked_to_room_types(instance):
 
 
 class DashboardListView(APIView):
-    @swagger_auto_schema(tags=["Main, Dashboard"], responses=DashboardSwagger, query_serializer=DashboardFilterParams())
+    @extend_schema(responses=paginated(DashboardSerializer), parameters=[DashboardFilterParams])
     @check_perms(["main.view_dashboard"])
     def get(self, request):
         params = DashboardFilterParams.check(request.GET)
@@ -41,7 +41,7 @@ class DashboardListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size"))
         return Response(data)
 
-    @swagger_auto_schema(tags=["Main, Dashboard"], responses=DashboardSwagger, request_body=DashboardSerializer)
+    @extend_schema(responses={201: DashboardSerializer}, request=DashboardSerializer)
     @check_perms(["main.add_dashboard"])
     def post(self, request):
         serializer = DashboardSerializer(data=request.data, context={"tenant_id": request.user.tenant_id})
@@ -51,7 +51,7 @@ class DashboardListView(APIView):
 
 
 class DashboardDetailView(APIView):
-    @swagger_auto_schema(tags=["Main, Dashboard"], responses=DashboardDetailSwagger)
+    @extend_schema(responses=DashboardSerializer)
     @check_perms(["main.view_dashboard"])
     def get(self, request, pk):
         queryset = Dashboard.objects.prefetch_related("users", "roles")
@@ -59,7 +59,7 @@ class DashboardDetailView(APIView):
         serializer = DashboardSerializer(instance)
         return Response(serializer.data)
 
-    @swagger_auto_schema(tags=["Main, Dashboard"], responses=DashboardDetailSwagger, request_body=DashboardSerializer)
+    @extend_schema(responses=DashboardSerializer, request=DashboardSerializer)
     @check_perms(["main.change_dashboard"])
     def put(self, request, pk):
         # No prefetch: holders change during save and the response must show the new set.
@@ -69,7 +69,6 @@ class DashboardDetailView(APIView):
         serializer.save(tenant_id=request.user.tenant_id)
         return Response(serializer.data)
 
-    @swagger_auto_schema(tags=["Main, Dashboard"], responses={})
     @check_perms(["main.delete_dashboard"])
     def delete(self, request, pk):
         instance = get_object_or_404(Dashboard, id=pk, tenant=request.user.tenant)
@@ -80,12 +79,7 @@ class DashboardDetailView(APIView):
 
 
 class DashboardTypeView(APIView):
-    @swagger_auto_schema(
-        tags=["Main, Dashboard Type"],
-        operation_description="Getting Dashboard by category **[main_dashboard, public_space_dashboard]**",
-        query_serializer=DashboardTypeSerializer(),
-        responses=DashboardDetailSwagger,
-    )
+    @extend_schema(parameters=[DashboardTypeSerializer], responses=DashboardSerializer)
     @check_perms(["main.view_dashboardtype"])
     def get(self, request):
         """

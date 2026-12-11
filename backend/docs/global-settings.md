@@ -59,7 +59,6 @@ flowchart LR
 | `main/services/global_settings.py` | `apply_template()` и `push_shared_attributes()` |
 | `main/tasks.py` | `push_shared_attributes_task` (очередь `default`) |
 | `main/views/global_settings_template.py` | Все представления API |
-| `main/swagger/global_settings_template.py` | Примеры ответов для Swagger |
 | `shuttle/utils/attributes_message.py` | `build_attributes_message()`: формат сообщения RabbitMQ (общий с `shuttle/views/attributes.py`) |
 
 ---
@@ -183,7 +182,7 @@ flowchart LR
 
 ## 6. REST API
 
-Базовый путь — `/api/v1/main/`. Тег в Swagger — `Main, Global Settings`. Ошибки валидации — `400`
+Базовый путь — `/api/v1/main/`. Тег в Swagger — `main`. Ошибки валидации — `400`
 в обычном формате DRF: `{"<поле>": ["<сообщение>"]}`.
 
 ### 6.1. Список шаблонов

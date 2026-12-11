@@ -1,15 +1,16 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from shuttle.models import Controller
 from shuttle.serializers.controller_file import ControllerLegacySerializer, ControllerParams, ControllerSerializer
-from shuttle.swagger.controller_file import controller_file_swagger, controller_list_swagger
 
 
 class ControllerFileListView(APIView):
-    @controller_list_swagger()
+    @extend_schema(parameters=[ControllerParams], responses=paginated(ControllerSerializer))
     @check_perms(["shuttle.view_controller"])
     def get(self, request):
         params = ControllerParams.check(request.query_params)
@@ -23,7 +24,7 @@ class ControllerFileListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size"))
         return Response(data)
 
-    @controller_file_swagger()
+    @extend_schema(request=ControllerLegacySerializer)
     @check_perms(["shuttle.add_controllerfile"])
     def post(self, request):
         serializer = ControllerLegacySerializer(data=request.data, context={"tenant_id": request.user.tenant_id})

@@ -35,11 +35,11 @@ class SimpleDeviceSerializer(serializers.ModelSerializer):
         data["room"] = str(room.id) if room else None
         return data
 
-    def get_public_spaces(self, obj):
+    def get_public_spaces(self, obj) -> list[str]:
         public_spaces = [dps.public_space.name for dps in getattr(obj, "prefetched_device_public_spaces", [])]
         return public_spaces
 
-    def get_room_obj(self, obj):
+    def get_room_obj(self, obj) -> dict | None:
         from main.serializers.room import SimpleRoomSerializer
 
         if self.context.get("exclude_room_obj", True):
@@ -47,7 +47,7 @@ class SimpleDeviceSerializer(serializers.ModelSerializer):
         room = self._resolve_room(obj)
         return SimpleRoomSerializer(room).data if room else None
 
-    def get_need_sync(self, obj):
+    def get_need_sync(self, obj) -> bool | None:
         if hasattr(obj, "need_sync"):
             return obj.need_sync
         if self.context.get("need_sync", False):
@@ -99,7 +99,7 @@ class DeviceSerializer(serializers.ModelSerializer):
         data["room"] = SimpleRoomSerializer(instance.room).data if instance.room_id else None
         return data
 
-    def get_public_spaces(self, instance):
+    def get_public_spaces(self, instance) -> list[dict]:
         from main.serializers.public_space import SimplePublicSpaceSerializer
 
         rel_mgr = getattr(instance, "device_public_spaces", None)

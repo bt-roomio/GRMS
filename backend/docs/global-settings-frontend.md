@@ -23,7 +23,7 @@
 **Базовый URL** — `https://<api-host>/api/v1/main/global-settings/`. Токен — обычный JWT
 (`POST /api/v1/users/access-token/`), заголовок `Authorization: Bearer <access>`.
 
-**Swagger** — `/api/v1/swagger/`, тег `Main, Global Settings`.
+**Swagger** — `/api/v1/swagger/`, тег `main`.
 
 | Экран / элемент | Что показывает | Эндпоинты |
 | --- | --- | --- |

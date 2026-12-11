@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.parsers import JSONParser
 from rest_framework.response import Response
@@ -6,7 +7,6 @@ from rest_framework.views import APIView
 from core.utils.permission import check_perms
 from main.models import Device
 from services.serializers.device_tag_types import TAG_TYPES_KEY, DeviceTagTypeSerializer
-from services.swagger.device_tag_types import device_tag_types_swagger_retrieve, device_tag_types_swagger_update
 from shuttle.models import AttributeKv
 
 
@@ -18,7 +18,6 @@ class DeviceTagTypesView(APIView):
     def get_own_device(self, request, device_id):
         return get_object_or_404(Device.objects.filter(tenant_id=request.user.tenant_id), pk=device_id)
 
-    @device_tag_types_swagger_retrieve()
     @check_perms(["shuttle.view_attributelist"])
     def get(self, request, device_id):
         device = self.get_own_device(request, device_id)
@@ -27,12 +26,12 @@ class DeviceTagTypesView(APIView):
         ).first()
         return Response(attribute.json_v or [] if attribute else [])
 
-    @device_tag_types_swagger_update()
+    @extend_schema(request=DeviceTagTypeSerializer(many=True), responses=DeviceTagTypeSerializer(many=True))
     @check_perms(["shuttle.add_attributelist"])
     def post(self, request, device_id):
         return self.save(request, device_id)
 
-    @device_tag_types_swagger_update()
+    @extend_schema(request=DeviceTagTypeSerializer(many=True), responses=DeviceTagTypeSerializer(many=True))
     @check_perms(["shuttle.add_attributelist"])
     def put(self, request, device_id):
         return self.save(request, device_id)

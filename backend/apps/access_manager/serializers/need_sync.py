@@ -32,19 +32,19 @@ class NeedSyncDeviceSerializer(serializers.ModelSerializer):
             "message_params",
         ]
 
-    def get_message_params(self, obj):
+    def get_message_params(self, obj) -> dict:
         return (obj.additional_info or {}).get("message_params", {})
 
-    def get_failed_requests_list(self, obj):
+    def get_failed_requests_list(self, obj) -> list:
         return (obj.additional_info or {}).get("failed_requests", [])
 
-    def get_device_name(self, obj):
+    def get_device_name(self, obj) -> str | None:
         return getattr(obj.device, "name", None)
 
-    def get_card_number(self, obj):
+    def get_card_number(self, obj) -> str | None:
         return getattr(obj.card, "number", None)
 
-    def get_is_pwd(self, obj):
+    def get_is_pwd(self, obj) -> bool:
         return getattr(obj.card, "is_pwd", False)
 
     def _get_active_staff_card(self, obj):
@@ -57,7 +57,7 @@ class NeedSyncDeviceSerializer(serializers.ModelSerializer):
             return None
         return GuestCard.objects.select_related("guest").filter(card_id=obj.card_id, is_active=True).first()
 
-    def get_user_name(self, obj):
+    def get_user_name(self, obj) -> str | None:
         staff_card = self._get_active_staff_card(obj)
         if staff_card:
             return staff_card.staff.get_name()
@@ -68,21 +68,21 @@ class NeedSyncDeviceSerializer(serializers.ModelSerializer):
 
         return None
 
-    def get_user_type(self, obj):
+    def get_user_type(self, obj) -> str | None:
         if self._get_active_staff_card(obj):
             return "Staff"
         if self._get_active_guest_card(obj):
             return "Guest"
         return None
 
-    def get_public_space(self, obj):
+    def get_public_space(self, obj) -> str | None:
         if not obj.device_id:
             return None
 
         public_space = PublicSpace.objects.filter(device_public_spaces__device_id=obj.device_id).only("name").first()
         return f"Public Space: {public_space.name}" if public_space else None
 
-    def get_room(self, obj):
+    def get_room(self, obj) -> str | None:
         room = getattr(obj.device, "room", None)
         return f"Room {room.number}" if room else None
 

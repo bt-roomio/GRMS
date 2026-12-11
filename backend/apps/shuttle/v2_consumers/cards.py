@@ -3,6 +3,8 @@ from djangochannelsrestframework.mixins import ListModelMixin
 from djangochannelsrestframework.observer.generics import ObserverModelInstanceMixin, action
 
 from access_manager.models import Card
+from core.schema import paginated
+from shuttle.asyncapi import ws_schema
 from shuttle.serializers.cards import CardFilterParams, CardSerializer
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
 
@@ -15,6 +17,7 @@ class CardConsumer(ListModelMixin, ObserverModelInstanceMixin, BaseGenericAsyncA
         self.subscribers = {}
         await super().accept(*args, **kwargs)
 
+    @ws_schema(query_params=CardFilterParams, reply=paginated(CardSerializer))
     @action()
     def list(self, **kwargs):  # pyright: ignore
         res = self.get_data_paginated(**kwargs)
@@ -41,6 +44,7 @@ class CardConsumer(ListModelMixin, ObserverModelInstanceMixin, BaseGenericAsyncA
             data = await sync_to_async(self.get_data_paginated)(query_params=params)
             await self.reply(data=data, action="list_subscribe", request_id=request_id)
 
+    @ws_schema(query_params=CardFilterParams, reply=paginated(CardSerializer), push=paginated(CardSerializer))
     @action()
     async def list_subscribe(self, **kwargs):
         await self.send_list_paginated(**kwargs)

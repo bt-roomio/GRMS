@@ -1,3 +1,14 @@
+# syntax=docker/dockerfile:1
+
+# AsyncAPI UI bundle for /api/v1/asyncapi/ (shuttle/views/asyncapi.py, keep UI_VERSION in step):
+# the npm tarball pinned by checksum, so the page needs no CDN.
+FROM busybox:1.37 AS asyncapi-ui
+ADD --checksum=sha256:75da5a1ea90d664742941a71369d69ce0d0dcbaa40b36b2d944aeed977d77da6 \
+  https://registry.npmjs.org/@asyncapi/react-component/-/react-component-3.2.3.tgz /tmp/ui.tgz
+RUN mkdir -p /out && tar -xzf /tmp/ui.tgz -C /tmp && \
+  cp /tmp/package/browser/standalone/index.js /tmp/package/browser/standalone/index.js.LICENSE.txt \
+     /tmp/package/styles/default.min.css /tmp/package/LICENSE /out/
+
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 
 ENV UV_COMPILE_BYTECODE=1 \
@@ -19,6 +30,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
   uv sync --frozen --no-dev --no-install-project
 
 COPY . .
+COPY --from=asyncapi-ui /out/ apps/shuttle/static/asyncapi/react-component-3.2.3/
 
 # Install the project + create the user + permissions
 RUN --mount=type=cache,target=/root/.cache/uv \

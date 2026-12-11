@@ -4,18 +4,18 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from drf_spectacular.utils import extend_schema
 from rest_framework.views import APIView
 
 from access_manager.models import CardLog
 from access_manager.serializers.card_log import CardLogFilterParams
-from access_manager.swagger.card_log_export import swagger_export_card_logs
 from main.models import DevicePublicSpaces
 
 EXPORT_LIMIT = 10_000
 
 
 class ExportCardLogsExcelView(APIView):
-    @swagger_export_card_logs()
+    @extend_schema(request=CardLogFilterParams)
     def post(self, request, *args, **kwargs):
         params = CardLogFilterParams.check(request.data)
         tenant_id = request.user.tenant_id

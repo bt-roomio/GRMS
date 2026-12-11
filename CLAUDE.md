@@ -187,7 +187,8 @@ Abstract bases live in the `backend/apps/core/models/` package (`from core.model
 - RESTful API under `/api/v1/` (users, main, shuttle, access-manager, services, admin namespaces)
 - JWT authentication required by default
 - Pagination: 15 items per page (configurable via `page_size` query param)
-- Swagger/OpenAPI docs available (drf-yasg)
+- OpenAPI 3 schema via drf-spectacular: `/api/v1/schema/`, Swagger UI `/api/v1/swagger/`, ReDoc `/api/v1/redoc/`. Most views are plain `APIView`, so each method declares its shapes with a one-line `@extend_schema(request=..., responses=..., parameters=[FilterParams])`; wrap `pagination()` lists in `core.schema.paginated(Serializer)`. No tags/descriptions/examples
+- AsyncAPI 3.0 for the WebSocket API: `/api/v1/asyncapi.json`, UI `/api/v1/asyncapi/`. Built by `shuttle/asyncapi/generator.py` from `Demultiplexer.applications` and each consumer's `available_actions`, serializer schemas via drf-spectacular (shared with REST). Every `@action()` gets a one-line `@ws_schema(query_params=..., request=..., reply=..., push=...)` above it (inherited actions: `ws_actions = {name: WsAction(...)}` on the consumer); `shuttle/tests/test_asyncapi.py` builds it strictly and validates against the official schema. The fleet terminal is described by hand in `shuttle/asyncapi/terminal.py`. No CDN in the image: Swagger UI/ReDoc assets come from `drf-spectacular-sidecar`, the AsyncAPI UI bundle from the `asyncapi-ui` Dockerfile stage (npm tarball pinned by sha256; version in step with `UI_VERSION` in `shuttle/views/asyncapi.py`); a local checkout without it falls back to jsdelivr
 - URL routing: Each app has its own `urls.py` under app namespace
 
 ### Celery Tasks
@@ -317,6 +318,7 @@ Note: Django will automatically generate migrations. Never write migrations manu
 2. Add route to `shuttle/router.py`
 3. Implement `connect`, `disconnect`, and message handlers
 4. Use demultiplexer for complex message routing
+5. Declare each `@action()` with `@ws_schema(...)` for the AsyncAPI document (the test fails otherwise)
 
 ### Adding a Celery Task
 

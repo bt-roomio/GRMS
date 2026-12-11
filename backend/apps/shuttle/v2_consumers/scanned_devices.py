@@ -1,8 +1,45 @@
 from asgiref.sync import sync_to_async
 from djangochannelsrestframework.observer.generics import action
 
+from shuttle.asyncapi import ws_schema
 from shuttle.consumers.aggregations.scanned_devices import main_scanned_devices
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
+
+# The gateway's connector configuration, filtered and paged in Python (no serializer behind it).
+SCAN_QUERY = {
+    "type": "object",
+    "required": ["entity_id", "connector_name", "query"],
+    "properties": {
+        "entity_id": {"type": "string", "format": "uuid"},
+        "connector_name": {"type": "string"},
+        "query": {
+            "type": "object",
+            "required": ["page_link"],
+            "properties": {
+                "filters": {"type": "object", "additionalProperties": {"type": "string"}},
+                "page_link": {
+                    "type": "object",
+                    "properties": {
+                        "page": {"type": "integer", "default": 1},
+                        "size": {"type": "integer", "default": 10},
+                        "search_field": {"enum": ["mac_address", "room", "room_type", "ip_address"]},
+                        "search_text": {"type": "string"},
+                        "sort_by": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
+            },
+        },
+    },
+}
+SCANNED_DEVICES = {
+    "type": "object",
+    "properties": {
+        "devices": {"type": "array", "items": {"type": "object"}},
+        "upload_status": {"type": ["boolean", "null"]},
+        "scan_status": {"type": ["boolean", "null"]},
+        "query": {"type": "object", "description": "The request's query; page_link.count is the total."},
+    },
+}
 
 
 class ScannedDevicesConsumer(BaseGenericAsyncAPIConsumer):
@@ -26,6 +63,7 @@ class ScannedDevicesConsumer(BaseGenericAsyncAPIConsumer):
         result = await main_scanned_devices(cmd, [], user)
         await self.reply(data=result["data"], action=action_name, request_id=request_id)
 
+    @ws_schema(query_params=SCAN_QUERY, reply=SCANNED_DEVICES)
     @action()
     async def list(self, request_id, action, query_params, **kwargs):
         await self.fetch_and_reply(request_id, action, query_params)
@@ -49,6 +87,7 @@ class ScannedDevicesConsumer(BaseGenericAsyncAPIConsumer):
             if is_relevant:
                 await self.fetch_and_reply(request_id, params["action"], query_params)
 
+    @ws_schema(query_params=SCAN_QUERY, reply=SCANNED_DEVICES, push=SCANNED_DEVICES)
     @action()
     async def list_subscribe(self, request_id, action, query_params, **kwargs):
         await self.fetch_and_reply(request_id, action, query_params)

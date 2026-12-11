@@ -1,4 +1,4 @@
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -8,9 +8,7 @@ from shuttle.serializers.unique_tags import UniqueTagsFilterParams
 
 
 class UniqueTagsView(APIView):
-    @swagger_auto_schema(
-        tags=["Shuttle, Tags"], query_serializer=UniqueTagsFilterParams, responses={200: "A list of unique tags"}
-    )
+    @extend_schema(parameters=[UniqueTagsFilterParams])
     @check_perms(["shuttle.view_tskvlatest"])
     def get(self, request):
         params = UniqueTagsFilterParams.check(request.query_params)

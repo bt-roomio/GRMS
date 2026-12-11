@@ -2,9 +2,11 @@ import asyncio
 
 import pytest
 from channels.db import database_sync_to_async
+from channels.layers import get_channel_layer
 from channels.testing import WebsocketCommunicator
 
 from main.models import Device, RoomType
+from shuttle.serializers.emergency_status import EmergencyDeviceSerializer, EmergencyUpdateSerializer
 
 
 @pytest.fixture
@@ -569,5 +571,67 @@ class TestEmergencyStatusConsumer:
                 }
             )
             await asyncio.sleep(0.1)
+        finally:
+            await comm.disconnect()
+
+    async def test_list_reply_matches_its_serializer(self, ws_connect, karina_token, test_devices):
+        comm = await ws_connect(karina_token)
+        try:
+            await comm.send_json_to(
+                {
+                    "stream": "emergency_status",
+                    "payload": {
+                        "action": "list",
+                        "request_id": "r-schema",
+                        "query_params": {
+                            "keys": ["ip_address"],
+                            "data_type": "attribute",
+                            "attribute_scope": "CLIENT_SCOPE",
+                            "devices": [str(test_devices["device"].id)],
+                        },
+                    },
+                }
+            )
+            data = (await comm.receive_json_from())["payload"]["data"]
+            assert data
+            serializer = EmergencyDeviceSerializer(data=data, many=True)
+            assert serializer.is_valid(), serializer.errors
+        finally:
+            await comm.disconnect()
+
+    async def test_subscribe_push_matches_its_serializer(self, ws_connect, karina_token, test_devices):
+        device = test_devices["device"]
+        comm = await ws_connect(karina_token)
+        try:
+            await comm.send_json_to(
+                {
+                    "stream": "emergency_status",
+                    "payload": {
+                        "action": "subscribe",
+                        "request_id": "sub-schema",
+                        "query_params": {
+                            "keys": ["ip_address"],
+                            "data_type": "attribute",
+                            "attribute_scope": "CLIENT_SCOPE",
+                        },
+                    },
+                }
+            )
+            assert await comm.receive_nothing(timeout=0.5)
+            update = {
+                "entity": str(device.id),
+                "last_update_ts": "2026-01-01T00:00:00+00:00",
+                "scope": "CLIENT_SCOPE",
+                "key_name": "ip_address",
+                "value": "10.0.0.1",
+            }
+            await get_channel_layer().group_send(
+                f"emergency_status_{device.tenant_id}", {"type": "get_latest_activity", "update": update}
+            )
+            payload = (await asyncio.wait_for(comm.receive_json_from(), timeout=2.0))["payload"]
+            assert payload["request_id"] == "sub-schema"
+            serializer = EmergencyUpdateSerializer(data=payload["data"])
+            assert serializer.is_valid(), serializer.errors
+            assert payload["data"]["data"][0]["value"] == "10.0.0.1"
         finally:
             await comm.disconnect()

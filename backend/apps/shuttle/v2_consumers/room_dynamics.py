@@ -4,6 +4,7 @@ from asgiref.sync import sync_to_async
 from djangochannelsrestframework.mixins import action
 
 from core.utils.date import convert_datetime
+from shuttle.asyncapi import keyed, ws_schema
 from shuttle.models import TsKv
 from shuttle.serializers.ts_kv_history import TenantRoomAvgParams, TsKvHistorySerializer
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
@@ -50,6 +51,7 @@ class TsKvTenantHistoryConsumer(BaseGenericAsyncAPIConsumer):
                 logger.warning("ts_kv_activity error for %s: %s", request_id, exc)
                 continue
 
+    @ws_schema(query_params=TenantRoomAvgParams, reply=keyed(TsKvHistorySerializer), push=keyed(TsKvHistorySerializer))
     @action()
     async def list_subscribe(self, request_id, query_params, action):
         res = await self.send_list_paginated(action, query_params, request_id)

@@ -1,18 +1,19 @@
 from django.db.models import Count, Q
 
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.views import APIView, Response
 
 from access_manager.models import Group, GroupRoom
 from access_manager.serializers.group import GroupFilterParams, GroupSerializer
-from access_manager.swagger.group import group_swagger
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.perform_request import with_tenant
 from core.utils.permission import check_perms
 
 
 class GroupListView(APIView):
-    @group_swagger("list")
+    @extend_schema(parameters=[GroupFilterParams], responses=paginated(GroupSerializer))
     @check_perms(["access_manager.view_group"])
     def get(self, request):
         params = GroupFilterParams.check(request.GET)
@@ -26,7 +27,7 @@ class GroupListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size"))  # pyright: ignore
         return Response(data)
 
-    @group_swagger()
+    @extend_schema(request=GroupSerializer, responses={201: GroupSerializer})
     @check_perms(["access_manager.add_group"])
     def post(self, request):
         data = with_tenant(request)
@@ -37,7 +38,7 @@ class GroupListView(APIView):
 
 
 class GroupDetailView(APIView):
-    @group_swagger()
+    @extend_schema(responses=GroupSerializer)
     @check_perms(["access_manager.view_group"])
     def get(self, request, pk):
         instance = get_object_or_404(
@@ -50,7 +51,7 @@ class GroupDetailView(APIView):
         serializer = GroupSerializer(instance)
         return Response(serializer.data)
 
-    @group_swagger()
+    @extend_schema(request=GroupSerializer, responses=GroupSerializer)
     @check_perms(["access_manager.change_group"])
     def put(self, request, pk):
         data = with_tenant(request)
@@ -60,7 +61,6 @@ class GroupDetailView(APIView):
         serializer.save(updated_by=request.user)
         return Response(serializer.data)
 
-    @group_swagger()
     @check_perms(["access_manager.delete_group"])
     def delete(self, request, pk):
         instance = get_object_or_404(Group, id=pk, tenant_id=request.user.tenant_id, is_active=True)

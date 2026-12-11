@@ -3,13 +3,13 @@ import os
 import requests
 from django.conf import settings
 
+from drf_spectacular.utils import extend_schema
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from main.models import Device
 from main.serializers.webrtc import WebrtcBrokerSerializer
-from main.swagger.webrtc import swagger_webrtc_agents_status, swagger_webrtc_broker
 
 BROKER_BASE_URL = getattr(settings, "WEBRTC_BROKER_URL", os.getenv("WEBRTC_BROKER_URL", "http://localhost:8080"))
 
@@ -17,7 +17,7 @@ BROKER_BASE_URL = getattr(settings, "WEBRTC_BROKER_URL", os.getenv("WEBRTC_BROKE
 class WebrtcBroker(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
-    @swagger_webrtc_broker()
+    @extend_schema(request=WebrtcBrokerSerializer)
     def post(self, request):
         ser = WebrtcBrokerSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
@@ -54,7 +54,6 @@ class WebrtcBroker(APIView):
 class WebrtcAgentStatus(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
-    @swagger_webrtc_agents_status()
     def get(self, request):
         tenant = self.request.user.tenant
         qs = Device.objects.filter(tenant=tenant, is_active=True, additional_info__gateway=True).only("id")

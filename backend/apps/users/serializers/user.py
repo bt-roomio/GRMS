@@ -1,6 +1,6 @@
-from typing import Any, ClassVar
+from typing import ClassVar
 
-from drf_yasg import openapi
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from core.utils.brute_force import get_lock_status, locked_emails, normalize_email
@@ -18,19 +18,11 @@ class SimpleUserSerializer(serializers.ModelSerializer):
         fields = ("id", "email")
 
 
+@extend_schema_field(
+    {"type": "object", "properties": {"excluded_fields": {"type": "array", "items": {"type": "string"}}}}
+)
 class AdditionalInfoField(serializers.JSONField):
-    class Meta:
-        swagger_schema_fields: ClassVar[dict[str, Any]] = {
-            "type": openapi.TYPE_OBJECT,
-            "title": "additional_info",
-            "properties": {
-                "excluded_fields": openapi.Schema(
-                    title="additional_info",
-                    type=openapi.TYPE_ARRAY,
-                    items=openapi.Schema(type=openapi.TYPE_STRING),
-                ),
-            },
-        }
+    pass
 
 
 class UserListSerializer(serializers.ListSerializer):

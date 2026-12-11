@@ -37,6 +37,7 @@ test:
     - uv run python manage.py migrate
   script:
     - uv run python manage.py makemigrations --check --dry-run
+    - uv run python manage.py spectacular --validate --fail-on-warn --file /dev/null
     - uv run python manage.py test
 
 # Runs every hook on the whole tree, so a commit made with --no-verify or

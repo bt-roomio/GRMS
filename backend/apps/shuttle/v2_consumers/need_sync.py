@@ -3,6 +3,8 @@ from djangochannelsrestframework.mixins import action
 
 from access_manager.models import NeedSyncDevice
 from access_manager.serializers.need_sync import NeedSyncDeviceFilterParams, NeedSyncDeviceSerializer
+from core.schema import paginated
+from shuttle.asyncapi import ws_schema
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
 
 
@@ -28,6 +30,11 @@ class NeedSyncConsumer(BaseGenericAsyncAPIConsumer):
             data = await sync_to_async(self.get_data_paginated)(query_params=params.get("query_params"))
             await self.reply(data=data, action="list_subscribe", request_id=request_id)
 
+    @ws_schema(
+        query_params=NeedSyncDeviceFilterParams,
+        reply=paginated(NeedSyncDeviceSerializer),
+        push=paginated(NeedSyncDeviceSerializer),
+    )
     @action()
     async def list_subscribe(self, **kwargs):
         await self.send_list_paginated(**kwargs)
