@@ -46,7 +46,7 @@ OLD_DATA_DIR="/var/lib/postgresql/data"
 PREFLIGHT_PROBLEMS=0        # set by preflight()
 
 # Everything that talks to Postgres, directly or through pgbouncer.
-WRITERS=(backend celery-critical celery-default celery-realtime celery-low celery-beat celery-flower
+WRITERS=(backend celery-critical celery-default celery-realtime celery-low celery-beat
   mq-async mews-websocket pms-handler mqtt pgbouncer)
 
 if [[ "${ENV}" == "prod" ]]; then

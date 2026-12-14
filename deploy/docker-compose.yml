@@ -335,19 +335,6 @@ services:
     tmpfs:
       - /prom_mp
 
-  celery-flower:
-    <<: *django-common
-    container_name: celery-flower
-    depends_on: *worker-depends
-    environment:
-      <<: *celery-env
-      PGAPPNAME: grms-celery-flower
-    command: celery -A config flower --port=5555 --max_tasks=2000 --basic_auth=${FLOWER_BASIC_AUTH:?FLOWER_BASIC_AUTH must be set (user:password)}
-    ports:
-      - "127.0.0.1:5555:5555"
-    tmpfs:
-      - /prom_mp
-
   # Restarts containers with unhealthy status (label autoheal=true).
   # Docker restart policy doesn't react to healthchecks; this sidecar closes
   # the gap: a hung celery worker (not answering inspect ping) gets recreated.

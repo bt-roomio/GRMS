@@ -159,10 +159,9 @@ There is no supervisord. Each process is its own Compose service, all built from
 3. **celery-default** - worker on the `default` queue (`-c 8`, max 100 tasks/child)
 4. **celery-low** - worker on the `low` queue (`-c 1`, max 50 tasks/child)
 5. **celery-beat** - periodic task scheduler
-6. **celery-flower** - Celery monitoring UI (port 5555, basic auth via `FLOWER_BASIC_AUTH`)
-7. **mq-async** - RabbitMQ async message handler (2 replicas; connects directly to Postgres, bypassing PgBouncer)
-8. **mews-websocket** - Mews WebSocket client for real-time events
-9. **pms-handler** - PMS message handler for external integrations
+6. **mq-async** - RabbitMQ async message handler (2 replicas; connects directly to Postgres, bypassing PgBouncer)
+7. **mews-websocket** - Mews WebSocket client for real-time events
+8. **pms-handler** - PMS message handler for external integrations
 
 Infra services: `postgres` (TimescaleDB), `pgbouncer`, `redis` (cache/channel layer), `redis-broker` (Celery broker/result), `rabbitmq`. Edge: `mqtt` (IoT), `frontend` (Vue), `proxy` (nginx-proxy) + `letsencrypt` (acme-companion). Each service sets its own `PGAPPNAME` (`grms-backend`, `grms-celery-*`, `grms-mq-async`, ...) for Postgres monitoring.
 
@@ -227,7 +226,6 @@ Custom tasks can be added to app-specific `tasks.py` files using `@shared_task` 
 - Gateway monitoring via `DJANGO_IS_MONITORING_GATEWAYS` and `DJANGO_MONITOR_DISABLED_GATEWAYS`
 - Database metrics updated every 60s via Celery task
 - Standalone observability stack under `deploy/monitoring/` (Prometheus + Grafana + Alertmanager + node-exporter + blackbox, plus Loki + Alloy collecting every container's stdout), with Grafana dashboards and alert rules; alerts route to Telegram. Runs on the shared external `roomio_net` network.
-- Celery workers/queues can be inspected via Flower (`celery-flower` service, port 5555)
 
 ### Logging
 
@@ -256,7 +254,6 @@ Key variables (see `deploy/env.example` for the compose stack and `backend/.env`
 - Email: `EMAIL_*` variables
 - Frontend: `FRONTEND_DOMAIN`, `VITE_*` variables
 - Proxy/TLS (nginx-proxy + acme-companion): `API_VIRTUAL_HOST`, `FRONTEND_VIRTUAL_HOST`, `LETSENCRYPT_EMAIL`
-- Flower: `FLOWER_BASIC_AUTH` (user:password, required by the `celery-flower` service)
 
 ### Static & Media Files
 
@@ -344,7 +341,7 @@ Note: Django will automatically generate migrations. Never write migrations manu
 ### Multi-Process Architecture
 - Each process is a separate Docker Compose service built from the same image (no supervisord)
 - Gunicorn uses Uvicorn workers for ASGI support (WebSockets)
-- Celery is split into per-priority workers (`critical`/`default`/`low`) plus beat and flower
+- Celery is split into per-priority workers (`critical`/`default`/`low`) plus beat
 - Each process has isolated Prometheus metrics via multiprocess mode (`PROMETHEUS_MULTIPROC_DIR`)
 
 ### WebSocket Architecture
@@ -365,6 +362,6 @@ Note: Django will automatically generate migrations. Never write migrations manu
 - Processes run as separate Compose services orchestrated by `deploy/Makefile` (no supervisord)
 - Update deployments via `make deploy-backend` / `make deploy-frontend` (or the CI production jobs); `entrypoint.sh` runs migrations and collectstatic on backend startup
 - Create tenant before first use via `create_tenant` command
-- Monitor metrics at the Prometheus endpoint (`/`), Grafana (`deploy/monitoring/`), and Flower (port 5555) for production health
+- Monitor metrics at the Prometheus endpoint (`/`) and Grafana (`deploy/monitoring/`) for production health
 - Never write migrations manually - always use `./manage.py makemigrations`
 - Before creating new features, check if similar patterns exist in the codebase

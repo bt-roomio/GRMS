@@ -38,7 +38,7 @@ DEFS_IN_CONTAINER="/tmp/grms-definitions.json"
 PREFLIGHT_PROBLEMS=0        # set by preflight()
 
 # Publish to RabbitMQ (devices via mqtt-broker, Django/Celery commands to devices).
-PRODUCERS=(mqtt backend celery-critical celery-default celery-realtime celery-low celery-beat celery-flower
+PRODUCERS=(mqtt backend celery-critical celery-default celery-realtime celery-low celery-beat
   mews-websocket)
 # Consume from RabbitMQ: kept running until the queues are drained.
 CONSUMERS=(mq-async pms-handler)
