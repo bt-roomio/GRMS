@@ -221,8 +221,11 @@ class GuestCard(BaseModel, UpdateByModel):
 
     class Meta(BaseModel.Meta, UpdateByModel.Meta):
         db_table = "access_manager_guest_cards"
+        # One card may be active for several stays of the same multi-room reservation (one Guest per
+        # room), so uniqueness is per guest; that it never crosses reservations is enforced in
+        # activate_guest_card() and get_card_assignments().
         constraints = [
-            UniqueConstraint(fields=["card"], condition=Q(is_active=True), name="unique_card_active"),
+            UniqueConstraint(fields=["card", "guest"], condition=Q(is_active=True), name="unique_card_guest_active"),
         ]
 
 

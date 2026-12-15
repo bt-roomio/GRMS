@@ -585,7 +585,7 @@ class Guest(BaseModel):
     check_out_by = models.ForeignKey("users.User", SET_NULL, "+", null=True, blank=True)
     check_out_source = models.CharField(choices=SOURCE.choices, max_length=50, null=True, blank=True)
 
-    objects = GuestQuerySet.as_manager()
+    objects: ClassVar[GuestQuerySet] = cast(GuestQuerySet, GuestQuerySet.as_manager())
 
     tenant_id: UUID
     room_id: UUID

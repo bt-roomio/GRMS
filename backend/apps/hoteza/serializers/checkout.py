@@ -57,13 +57,13 @@ class CheckOutSerializer(serializers.Serializer):
         return attrs
 
     def create(self, validated_data):
-        guests = Guest.objects.filter(
-            additional_info__pms_reg_num=validated_data.get("pms_reg_num"),
-            is_active=True,
+        # Only the room being checked out of: the other rooms of a multi-room reservation stay occupied
+        guests = Guest.objects.of_reservation_in_room(
+            validated_data["tenant"].id, validated_data.get("pms_reg_num"), validated_data["room"]
         )
         result = None
         for guest in guests:
-            data = {"is_active": False, "tenant": validated_data.get("tenant"), "room": validated_data.get("room")}
+            data = {"is_active": False}
             serializer = GuestSerializer(context={"source": self.context.get("source", Guest.SOURCE.HOTEZA)})
             result = serializer.update(guest, data)
         return result or guests

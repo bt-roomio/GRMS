@@ -7,7 +7,7 @@ from celery import shared_task
 from django.db.models import Count, Q
 from pika.exceptions import AMQPError
 
-from access_manager.utilits.dispatch_card_rpc import dispatch_card_rpc
+from access_manager.utilits.shared_cards import revoke_guest_cards_from_devices
 from core.utils.cloudflare import CloudflareUnavailable
 from core.utils.helpers import safely_remove
 from main.models import Guest, Room
@@ -26,9 +26,8 @@ def auto_check_out():
 
     access_context = get_guest_access_context(guests)  # ty: ignore
     cards = access_context.get("cards")
-    if access_context.get("cards"):
-        for device in access_context.get("devices"):  # ty: ignore
-            _ = dispatch_card_rpc(str(device.id), cards, 0, source=Guest.SOURCE.AUTO)
+    if cards:
+        revoke_guest_cards_from_devices(guests, access_context.get("devices"), cards, source=Guest.SOURCE.AUTO)
 
     guests.update(is_active=False, check_out_source=Guest.SOURCE.AUTO, check_out_by=None)
 
@@ -77,10 +76,12 @@ def auto_block():
     access_context = get_guest_access_context(guests)  # ty: ignore
     guest_cards = access_context.get("guest_cards")
     cards = access_context.get("cards")
-    if access_context.get("cards"):
+    if cards:
         guest_cards.update(is_blocked=True)  # ty: ignore
-        for device in access_context.get("devices"):  # ty: ignore
-            _ = dispatch_card_rpc(str(device.id), cards, 0, source=Guest.SOURCE.AUTO)
+        # Blocked, not released: the cards come back if the stay is extended
+        revoke_guest_cards_from_devices(
+            guests, access_context.get("devices"), cards, release=False, source=Guest.SOURCE.AUTO
+        )
 
     logger.info("auto block task successfully finish.")
 

@@ -3,13 +3,16 @@ from django.db.models import Q
 from access_manager.models import CardDeviceSlot, GuestCard, NeedSyncDevice, StaffCard
 
 
-def deactivate_guest_card(cards, device, sync, user=None, source=None):
+def deactivate_guest_card(cards, device, sync, user=None, source=None, guest=None):
+    """`guest`, when the request was made for one, picks their row: a card shared by the stays of a
+    multi-room reservation has a row per stay, possibly more than one behind the same device."""
     error_cards = []
     for card in cards:
         try:
-            instance = GuestCard.objects.filter(
+            rows = GuestCard.objects.filter(
                 Q(guest__room__door_lock_device=device) | Q(guest__room=device.room), card__number=card, is_active=True
-            ).first()
+            )
+            instance = (rows.filter(guest=guest) if guest else rows).first()
             if instance:
                 instance.is_active = False
                 instance.is_blocked = False

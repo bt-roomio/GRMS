@@ -12,7 +12,13 @@ def get_card_assignments(cards: List[str], tenant_id: str, exclude_guest_id=None
         Q(is_active=True) | Q(is_blocked=True)
     )
     if exclude_guest_id:
+        from main.models import Guest
+
         guest_qs = guest_qs.exclude(guest__id=exclude_guest_id)
+        guest = Guest.objects.filter(id=exclude_guest_id).first()
+        if guest:
+            # The other rooms of the same reservation may hold the same card
+            guest_qs = guest_qs.exclude(guest__in=Guest.objects.reservation_siblings(guest))
 
     staff_qs = StaffCard.objects.filter(
         is_active=True,

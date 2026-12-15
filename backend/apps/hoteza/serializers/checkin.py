@@ -100,10 +100,10 @@ class CheckInSerializer(serializers.Serializer):
         if not room:
             raise JsonValidationError({"result": 9, "message": f"Room not found! ({attrs.get('room_number')})"})
 
-        guest = Guest.objects.filter(
-            additional_info__pms_reg_num=attrs.get("pms_reg_num"),
-            is_active=True,
-        ).first()
+        # A reservation may span several rooms: the PMS sends one check-in per room with the same
+        # pms_reg_num, and each room gets a Guest of its own. A check-in for another room is therefore a
+        # new stay, never a move (moves come as a guest change / FIAS datachange carrying the old room).
+        guest = Guest.objects.of_reservation(tenant.id, attrs.get("pms_reg_num")).filter(room=room).first()
         logger.info("Existing guest found: %s", guest)
 
         if guest:
@@ -114,8 +114,6 @@ class CheckInSerializer(serializers.Serializer):
             if guest.name != attrs.get("name"):
                 has_changes = True
             if guest.lastname != attrs.get("lastname"):
-                has_changes = True
-            if guest.room_id != room.id:
                 has_changes = True
             if str(guest.check_in) != str(attrs.get("check_in")):
                 has_changes = True
@@ -144,7 +142,8 @@ class CheckInSerializer(serializers.Serializer):
                     {"result": 0, "message": "Guest already exists with same data, no update needed."}
                 )
 
-        room.additional_info = {"swap_flag": attrs.get("swap_flag")}
+        # Merged, not replaced: the room keeps whatever else its additional_info holds
+        room.additional_info = {**(room.additional_info or {}), "swap_flag": attrs.get("swap_flag")}
         room.save()
 
         attrs["tenant"] = tenant

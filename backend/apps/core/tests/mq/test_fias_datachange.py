@@ -219,3 +219,34 @@ class FiasDatachangeTest(TestCase):
 
         # The room row is never saved, so flags make_stable_room_state does not maintain survive
         self.assertEqual(sorted(Room.objects.get(pk=ROOM_101).state), [Room.CheckedIn, Room.DoNotDisturb])
+
+    def test_multi_room_reservation_updates_only_the_stay_in_the_target_room(self):
+        # One reservation booked into 101 and 102: a stay per room
+        Guest.objects.filter(pk__in=[GUEST_IN_101, GUEST_IN_102]).update(additional_info={"pms_reg_num": "4001"})
+
+        handle_fias(datachange_message(roomName="102", oldRoomName=None), self.device)
+
+        stay_101 = Guest.objects.get(pk=GUEST_IN_101)
+        stay_102 = Guest.objects.get(pk=GUEST_IN_102)
+        self.assertEqual(str(stay_101.room_id), ROOM_101)
+        self.assertEqual(stay_101.name, "Amigo")
+        self.assertEqual(str(stay_102.room_id), ROOM_102)
+        self.assertEqual(stay_102.name, "Ytest")
+        self.handle_guest_move.assert_not_called()
+
+    def test_multi_room_reservation_without_a_stay_in_the_target_room_raises(self):
+        Guest.objects.filter(pk__in=[GUEST_IN_101, GUEST_IN_102]).update(additional_info={"pms_reg_num": "4001"})
+
+        with self.assertRaises(LookupFailure):
+            handle_fias(datachange_message(roomName="103", oldRoomName=None), self.device)
+
+        self.assertEqual(str(Guest.objects.get(pk=GUEST_IN_101).room_id), ROOM_101)
+        self.assertEqual(str(Guest.objects.get(pk=GUEST_IN_102).room_id), ROOM_102)
+
+    def test_move_of_one_room_leaves_the_other_rooms_of_the_reservation(self):
+        Guest.objects.filter(pk__in=[GUEST_IN_101, GUEST_IN_102]).update(additional_info={"pms_reg_num": "4001"})
+
+        handle_fias(datachange_message(roomName="103", oldRoomName="102"), self.device)
+
+        self.assertEqual(str(Guest.objects.get(pk=GUEST_IN_101).room_id), ROOM_101)
+        self.assertEqual(str(Guest.objects.get(pk=GUEST_IN_102).room_id), ROOM_103)

@@ -5,7 +5,6 @@ from access_manager.models import Card, GuestCard, NeedSyncDevice, Staff, StaffC
 from access_manager.serializers.staff import SimpleStaffSerializer
 from access_manager.tasks.send_rpc import send_rpc_request
 from core.utils.serializers import ValidatorSerializer
-from main.models import Guest
 from main.utils.access_context import get_guest_access_context
 from main.utils.actor import actor_from_context, actor_id
 
@@ -67,28 +66,29 @@ class DisconnectCardSerializer(serializers.Serializer):
     card_id = serializers.CharField()
 
     def create(self, validated_data):
-        try:
-            card = GuestCard.objects.select_related("card", "guest").get(
-                card_id=validated_data["card_id"], is_active=True
-            )
-            deactivate_results = []
-            guest = Guest.objects.filter(id=card.guest.id).first()
-            access_context = get_guest_access_context(guest)
-            devices = access_context.get("devices", [])
-            card_number = [card.card.number]
-            is_pwd = bool(card.card.is_pwd)
-            source, user = actor_from_context(self.context)
-            for device in devices:
-                deactivate_result = send_rpc_request(
-                    str(device.id), card_number, 0, user=actor_id(user), is_pwd=is_pwd, source=source
-                )
-                deactivate_results.append(deactivate_result)
-            if any(not r.get("success", False) for r in deactivate_results):
-                return {
-                    "success": False,
-                    "message": "Card is not deactivated from some devices !",
-                    "results": deactivate_results,
-                }
-            return {"success": True, "message": "Card is deactivated !"}
-        except GuestCard.DoesNotExist:
+        # A card shared by the rooms of one multi-room reservation has a holder per room: disconnect it from all
+        guest_cards = list(
+            GuestCard.objects.select_related("card", "guest").filter(card_id=validated_data["card_id"], is_active=True)
+        )
+        if not guest_cards:
             return {"success": False, "message": "Active guest card not found !"}
+
+        card = guest_cards[0]
+        deactivate_results = []
+        access_context = get_guest_access_context([guest_card.guest for guest_card in guest_cards])
+        devices = access_context.get("devices", [])
+        card_number = [card.card.number]
+        is_pwd = bool(card.card.is_pwd)
+        source, user = actor_from_context(self.context)
+        for device in devices:
+            deactivate_result = send_rpc_request(
+                str(device.id), card_number, 0, user=actor_id(user), is_pwd=is_pwd, source=source
+            )
+            deactivate_results.append(deactivate_result)
+        if any(not r.get("success", False) for r in deactivate_results):
+            return {
+                "success": False,
+                "message": "Card is not deactivated from some devices !",
+                "results": deactivate_results,
+            }
+        return {"success": True, "message": "Card is deactivated !"}

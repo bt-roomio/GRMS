@@ -3,6 +3,7 @@ from typing import Iterable, Optional, Union
 
 from access_manager.models import GuestCard
 from access_manager.tasks.send_rpc import send_rpc_request
+from access_manager.utilits.shared_cards import cards_to_revoke, devices_needed_elsewhere
 from main.models import Guest
 from main.utils.access_context import get_guest_access_context
 
@@ -48,9 +49,17 @@ def move_guest_cards(
     if not remove_ids and not assign_ids:
         return
 
+    guests = list(guests)
     cards_by_guest: dict = {}
     for gc in GuestCard.objects.filter(guest__in=guests, is_active=True).select_related("card"):
         cards_by_guest.setdefault(gc.guest_id, []).append(gc.card)
+
+    # A card shared with another room of the same reservation stays on the devices that room still opens
+    needed = (
+        devices_needed_elsewhere({card.number for cards in cards_by_guest.values() for card in cards}, guests)
+        if remove_ids
+        else {}
+    )
 
     for guest in guests:
         cards = cards_by_guest.get(guest.id, [])
@@ -60,6 +69,8 @@ def move_guest_cards(
         for card in cards:
             is_pwd = bool(card.is_pwd)
             for device_id in remove_ids:
+                if not cards_to_revoke(device_id, [card.number], needed):
+                    continue
                 send_rpc_request.delay(
                     device_id, [card.number], 0, user=user, guest_id=guest_id, is_pwd=is_pwd, source=source
                 )
