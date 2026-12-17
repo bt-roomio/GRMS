@@ -71,8 +71,12 @@ class PublicSpaceQuerySet(BaseQuerySet):
             effective_device_status=Subquery(first_device.values("device__status")[:1], output_field=BooleanField()),
         ).filter(effective_device_id__isnull=False)
 
-    def quick_list(self, tenant_id, search_value=None):
+    def quick_list(self, tenant_id, search_value=None, accessible_for_guest=None):
         query = self.filter(tenant_id=tenant_id)
+
+        if accessible_for_guest is not None:
+            query = query.filter(accessible_for_guest=accessible_for_guest)
+
         if search_value:
             query = query.filter(Q(name__icontains=search_value))
         return query

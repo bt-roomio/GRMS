@@ -139,6 +139,5 @@ class PublicSpaceFilterParams(ValidatorSerializer):
 class PublicSpaceQuickFilterParams(PublicSpaceFilterParams):
     page = None
     size = None
-    accessible_for_guest = None
     sort_by = None
     search_field = None

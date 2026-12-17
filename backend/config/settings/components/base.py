@@ -12,6 +12,8 @@ warnings.filterwarnings(
     category=RuntimeWarning,
     module="django.db.backends.utils",
 )
+# asyncssh still supports DSA keys and touches cryptography's deprecated dsa module on import
+warnings.filterwarnings("ignore", message="DSA is deprecated", category=UserWarning)
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "ABCD")
 

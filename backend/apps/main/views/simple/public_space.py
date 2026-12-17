@@ -16,6 +16,7 @@ class PublicSpaceQuickListView(TenantCachedMixin, APIView):
             PublicSpace.objects.quick_list(
                 tenant_id=tenant_id,
                 search_value=kwargs.get("search_value"),
+                accessible_for_guest=kwargs.get("accessible_for_guest"),
             ).values("id", "name")
         )
 
