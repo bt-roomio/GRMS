@@ -7,6 +7,7 @@ from uvicorn.protocols.utils import ClientDisconnected
 
 from main.models import Device, Room
 from main.serializers.room_status import RoomLiveStatusSerializer
+from shuttle.asyncapi import ANY_OBJECT, ws_schema
 from shuttle.models import TsKvLatest
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
 
@@ -124,6 +125,7 @@ class RoomStatusConsumer(BaseGenericAsyncAPIConsumer):
         self._cancel_trailing()
         await super().disconnect(code)
 
+    @ws_schema(query_params=ANY_OBJECT, reply=RoomLiveStatusSerializer, push=RoomLiveStatusSerializer)
     @action()
     async def list_subscribe(self, request_id, action, query_params):
         try:

@@ -55,8 +55,8 @@ curl -s "https://<api-host>/api/v1/alarms/?status=ACTIVE&size=20" \
   -H "Authorization: Bearer $ACCESS"
 ```
 
-**Swagger** — `/api/v1/swagger/`, ReDoc — `/api/v1/redoc/`. Теги `Alarms` и `Main, Device Profile`.
-Схема в JSON — `/api/v1/swagger.json`.
+**Swagger** — `/api/v1/swagger/`, ReDoc — `/api/v1/redoc/`. Теги `alarms` и `main`. Стрим `alarms` по WebSocket — в AsyncAPI: `/api/v1/asyncapi/`.
+Схема в JSON — `/api/v1/schema/?format=json`.
 
 ### 1.2. Какие экраны нужны
 

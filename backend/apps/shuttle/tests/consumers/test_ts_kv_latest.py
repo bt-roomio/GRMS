@@ -3,18 +3,17 @@ from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
 from django.utils import timezone
 
+from core.tests.fixtures import db_fixture
 from main.models import Device
 from shuttle.models import TsKvDictionary, TsKvLatest
 
 
-@pytest.fixture
-@database_sync_to_async
+@db_fixture
 def test_device():
     return Device.objects.get(pk="47aef21b-6cc9-4ec5-8573-1a6f491940c0")
 
 
-@pytest.fixture
-@database_sync_to_async
+@db_fixture
 def test_device2():
     return Device.objects.get(pk="a1561fb2-e031-42ce-812a-0ce84843c0f0")
 

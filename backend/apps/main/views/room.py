@@ -1,25 +1,25 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import ReturnDict
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from core.utils.serializers import dict_of_lists
 from main.models import Room
-from main.serializers.room import RoomFilterParams, RoomFilterParamsSwagger, RoomSerializer
+from main.serializers.room import RoomFilterParams, RoomSerializer
 from main.serializers.room_bulk_create import RoomNumberValidator
-from main.swagger.room import RoomDetailSwagger, RoomSwagger
 from main.utils.parse_room_numbers import parse_room_numbers
 
 
 class RoomListView(APIView):
-    @swagger_auto_schema(tags=["Main, Room"], responses=RoomSwagger, query_serializer=RoomFilterParamsSwagger())
+    @extend_schema(responses=paginated(RoomSerializer), parameters=[RoomFilterParams])
     @check_perms(["main.view_room"])
     def get(self, request):
         params = RoomFilterParams.check(request.query_params)
@@ -35,7 +35,7 @@ class RoomListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size", 15))
         return Response(data)
 
-    @swagger_auto_schema(tags=["Main, Room"], responses=RoomSwagger, request_body=RoomSerializer)
+    @extend_schema(request=RoomSerializer)
     @check_perms(["main.add_room"])
     def post(self, request):
         tenant_id = request.user.tenant_id
@@ -86,14 +86,14 @@ class RoomListView(APIView):
 
 
 class RoomDetailView(APIView):
-    @swagger_auto_schema(tags=["Main, Room"], responses=RoomDetailSwagger)
+    @extend_schema(responses=RoomSerializer)
     @check_perms(["main.view_room"])
     def get(self, request, pk):
         queryset = get_object_or_404(Room.objects.guest_details(), id=pk, active=True, tenant_id=request.user.tenant_id)
         serializer = RoomSerializer(queryset, context={"detail": True})
         return Response(serializer.data)
 
-    @swagger_auto_schema(tags=["Main, Room"], responses=RoomDetailSwagger, request_body=RoomSerializer)
+    @extend_schema(responses=RoomSerializer, request=RoomSerializer)
     @check_perms(["main.change_room"])
     def put(self, request, pk):
         instance = get_object_or_404(Room, id=pk, active=True)
@@ -102,7 +102,6 @@ class RoomDetailView(APIView):
         serializer.save(updated_by=request.user)
         return Response(serializer.data)
 
-    @swagger_auto_schema(tags=["Main, Room"], responses={})
     @check_perms(["main.delete_room"])
     def delete(self, request, pk):
         instance = get_object_or_404(Room, id=pk, tenant_id=request.user.tenant_id)

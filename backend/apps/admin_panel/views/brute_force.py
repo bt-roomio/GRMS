@@ -1,9 +1,7 @@
 import logging
 
-from admin_panel.swagger.brute_force import AdminUnlockUserSwagger
 from admin_panel.utils.scope import get_scoped_user_or_404
 
-from drf_yasg.utils import swagger_auto_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -24,16 +22,6 @@ class AdminUserLockView(APIView):
     accounts exist.
     """
 
-    @swagger_auto_schema(
-        tags=["Admin Panel"],
-        responses=AdminUnlockUserSwagger,
-        security=[{"Bearer": []}],
-        operation_description=(
-            "**Requires `users.add_user`.** Clears the brute force counters for an account: failed attempt "
-            "counters, lockout, progressive delay and extended windows across all protected "
-            "endpoints. A permanent IP ban (hard block) is not affected."
-        ),
-    )
     @check_perms(["users.add_user"])
     def post(self, request, user_id):
         user = get_scoped_user_or_404(request, user_id)

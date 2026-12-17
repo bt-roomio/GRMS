@@ -1,9 +1,10 @@
 from django.shortcuts import get_list_or_404
 
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from main.models import Device
@@ -16,7 +17,7 @@ from shuttle.utils.permissions import WhiteListOrIsAuthenticated
 class LatestTsKvListView(APIView):
     permission_classes = (WhiteListOrIsAuthenticated,)
 
-    @swagger_auto_schema(tags=["Shuttle, TsKv"])
+    @extend_schema(parameters=[TsKvLatestIntegrationFilterParams], responses=paginated(TsKvLatestIntegrationSerializer))
     @check_perms(["shuttle.view_tskvlatest"])
     def get(self, request, **kwargs):
         kwargs = self.make_kwargs(**kwargs)

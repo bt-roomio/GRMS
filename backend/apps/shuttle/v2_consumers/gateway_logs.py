@@ -1,20 +1,11 @@
-from django.utils import timezone
 from djangochannelsrestframework.mixins import action
 
+from core.schema import paginated
+from shuttle.asyncapi import point, ws_schema
 from shuttle.models import TsKv
 from shuttle.serializers.ts_kv import GatewayLogsFilterParams, GatewayLogsSerializer
 from shuttle.utils.get_non_null_field import get_non_null_column
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
-
-
-def convert_datetime(date: str):
-    from django.utils.dateparse import parse_datetime
-    from django.utils.timezone import make_aware
-
-    dt = parse_datetime(date)
-    if dt and not timezone.is_aware(dt):
-        dt = make_aware(dt)
-    return dt
 
 
 class GatewayLogsConsumer(BaseGenericAsyncAPIConsumer):
@@ -53,10 +44,12 @@ class GatewayLogsConsumer(BaseGenericAsyncAPIConsumer):
             if qp.get("device") == entity and key == qp.get("key"):
                 await self.reply(params.get("action"), data, request_id=request_id)
 
+    @ws_schema(query_params=GatewayLogsFilterParams, reply=paginated(GatewayLogsSerializer))
     @action()
     async def list(self, request_id, action, query_params):
         await self.send_list_paginated(action, query_params, request_id)
 
+    @ws_schema(query_params=GatewayLogsFilterParams, push=point())
     @action()
     async def subscribe(self, request_id, action, query_params):
         await self.check_device_access(query_params.get("device"))
@@ -64,5 +57,8 @@ class GatewayLogsConsumer(BaseGenericAsyncAPIConsumer):
         self.subscribers[request_id] = {"query_params": query_params, "action": action}
 
     @action()
-    async def list_unsubscribe(self, request_id):
-        self.subscribers.pop(request_id, None)
+    async def list_unsubscribe(self, request_id, **kwargs):
+        subscription = self.subscribers.pop(request_id, None)
+        device = subscription and subscription["query_params"].get("device")
+        if device and all(sub["query_params"].get("device") != device for sub in self.subscribers.values()):
+            await self.remove_group(f"tskv_updates_{device}")

@@ -4,8 +4,8 @@ import time
 from asgiref.sync import sync_to_async
 from djangochannelsrestframework.mixins import action
 
-from core.utils.date import convert_datetime
 from main.models import Device
+from shuttle.asyncapi import keyed, ws_schema
 from shuttle.models import TsKv
 from shuttle.serializers.ts_kv_history import TsKvHistoryFilterParams, TsKvHistorySerializer
 from shuttle.services.ts_kv_history_cache import get_or_compute, history_cache_key, history_cache_ttl
@@ -40,7 +40,7 @@ class TsKvHistoryConsumer(BaseGenericAsyncAPIConsumer):
         query = self.get_queryset().by_device(entity=params.get("device")).filter(entity__tenant_id=self.tenant_id)
         history = query.get_history_v2(  # ty: ignore
             keys=params.get("keys"),
-            start_ts=convert_datetime(params.get("start_ts")) if params.get("start_ts") else None,
+            start_ts=params.get("start_ts"),
             interval=params.get("interval"),
             agg=params.get("agg"),
             limit=params.get("limit"),
@@ -108,6 +108,9 @@ class TsKvHistoryConsumer(BaseGenericAsyncAPIConsumer):
         super().cancel_background_tasks()
         self._pending_refresh.clear()
 
+    @ws_schema(
+        query_params=TsKvHistoryFilterParams, reply=keyed(TsKvHistorySerializer), push=keyed(TsKvHistorySerializer)
+    )
     @action()
     async def list_subscribe(self, request_id, query_params, action):
         await self.check_device_access(query_params.get("device"))

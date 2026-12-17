@@ -4,7 +4,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -13,7 +13,6 @@ from main.models import Device
 from main.utils.get_device_space import get_space
 from shuttle.models import TsKv
 from shuttle.serializers.ts_kv import TagLogsFilterParams, TsKvFilterParams, TsKvFilterPath
-from shuttle.swagger.tag_logs_export import swagger_export_tag_logs
 from shuttle.utils.get_non_null_field import get_non_null_column
 from shuttle.utils.permissions import WhiteListOrIsAuthenticated
 
@@ -21,7 +20,7 @@ from shuttle.utils.permissions import WhiteListOrIsAuthenticated
 class TsKvListView(APIView):
     permission_classes = (WhiteListOrIsAuthenticated,)
 
-    @swagger_auto_schema(tags=["Shuttle, TsKv"])
+    @extend_schema(parameters=[TsKvFilterParams])
     @check_perms(["shuttle.view_tskv"])
     def get(self, request, **kwargs):
         path = TsKvFilterPath.check(kwargs)
@@ -38,7 +37,7 @@ class TsKvListView(APIView):
 
 
 class ExportTsKvExcelView(APIView):
-    @swagger_export_tag_logs()
+    @extend_schema(request=TagLogsFilterParams)
     def post(self, request, *args, **kwargs):
         params = TagLogsFilterParams.check(request.data)
         tenant_id = request.user.tenant_id

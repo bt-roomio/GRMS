@@ -5,18 +5,17 @@ import pytest
 from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
 
+from core.tests.fixtures import db_fixture
 from main.models import Device
 from shuttle.models import TsKv, TsKvDictionary
 
 
-@pytest.fixture
-@database_sync_to_async
+@db_fixture
 def test_device():
     return Device.objects.get(pk="47aef21b-6cc9-4ec5-8573-1a6f491940c0")
 
 
-@pytest.fixture
-@database_sync_to_async
+@db_fixture
 def test_device2():
     return Device.objects.get(pk="a1561fb2-e031-42ce-812a-0ce84843c0f0")
 
@@ -702,5 +701,33 @@ class TestGatewayLogsConsumer:
             assert "value" in payload["data"]
             assert payload["data"]["key_name"] == "test_gateway_key"
             assert payload["data"]["value"] == "test_value"
+        finally:
+            await comm.disconnect()
+
+    async def test_list_unsubscribe_stops_updates(self, ws_connect, karina_token, test_device):
+        comm = await ws_connect(karina_token)
+        try:
+            key, _ = await database_sync_to_async(TsKvDictionary.objects.get_or_create)(key="test_gateway_key")
+            query_params = {
+                "device": str(test_device.id),
+                "key": "test_gateway_key",
+                "start_ts": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(),
+            }
+            for action in ("subscribe", "list_unsubscribe"):
+                await comm.send_json_to(
+                    {
+                        "stream": "gateway_logs",
+                        "payload": {"action": action, "request_id": "s1", "query_params": query_params},
+                    }
+                )
+            # Neither action replies: an error reply here would mean list_unsubscribe failed.
+            assert await comm.receive_nothing(timeout=1)
+            await database_sync_to_async(TsKv.objects.create)(
+                entity_id=test_device.id,
+                key_id=key.key_id,
+                str_v="test_value",
+                ts=datetime.now(timezone.utc),
+            )
+            assert await comm.receive_nothing(timeout=1)
         finally:
             await comm.disconnect()

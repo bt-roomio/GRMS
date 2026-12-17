@@ -2,6 +2,8 @@ from djangochannelsrestframework.observer.generics import action
 
 from alarms.models import Alarm
 from alarms.serializers.alarm import AlarmFilterParams, AlarmSerializer
+from core.schema import paginated
+from shuttle.asyncapi import ws_schema
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
 
 
@@ -34,10 +36,12 @@ class AlarmConsumer(BaseGenericAsyncAPIConsumer):
             sort_by=params.get("sort_by"),
         )
 
+    @ws_schema(query_params=AlarmFilterParams, reply=paginated(AlarmSerializer))
     @action()
     async def list(self, **kwargs):
         return await self.send_list_paginated(**kwargs), 200
 
+    @ws_schema(query_params=AlarmFilterParams, reply=paginated(AlarmSerializer), push=paginated(AlarmSerializer))
     @action()
     async def list_subscribe(self, **kwargs):
         await self.send_list_paginated(**kwargs)

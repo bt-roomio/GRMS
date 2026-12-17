@@ -18,7 +18,7 @@ class BaseTestCase(APITestCase):
         if not user:
             return ""
 
-        refresh = cast(RefreshToken, RefreshToken.for_user(user))
+        refresh = RefreshToken.for_user(user)
         return f"Bearer {refresh.access_token}"
 
     @property
@@ -27,7 +27,7 @@ class BaseTestCase(APITestCase):
         if not user:
             return ""
 
-        refresh = cast(RefreshToken, RefreshToken.for_user(user))
+        refresh = RefreshToken.for_user(user)
         return f"Bearer {refresh.access_token}"
 
     @property
@@ -36,7 +36,7 @@ class BaseTestCase(APITestCase):
         if not user:
             return ""
 
-        refresh = cast(RefreshToken, RefreshToken.for_user(user))
+        refresh = RefreshToken.for_user(user)
         return f"Bearer {refresh.access_token}"
 
     def dump(self, response):

@@ -37,7 +37,8 @@ services:
       resources:
         limits:
           cpus: "0.5"
-          memory: 256M
+          # Grafana 13 idles at ~230 MiB and was OOM-killed at 256M while migrating its database
+          memory: 512M
         reservations:
           cpus: "0.1"
           memory: 64M

@@ -82,8 +82,13 @@ services:
   # INFRA
   # ---------------------------------------------------------------------------
 
+  # PostgreSQL 18 (TimescaleDB 2.32). The 18 image keeps PGDATA in /var/lib/postgresql/18/docker,
+  # so the volume is mounted one level up. The volume is external on purpose: `up` fails on a
+  # host where scripts/pg-upgrade-18.sh has not run yet, instead of starting an empty database
+  # that entrypoint.sh would migrate. The PostgreSQL 16 data stays in <project>_pg_data for a
+  # rollback (UPGRADE.md).
   postgres:
-    image: timescale/timescaledb:2.21.0-pg16
+    image: timescale/timescaledb:2.32.2-pg18
     container_name: postgres
     restart: always
     # -c overrides postgresql.conf, so timescaledb must stay in the list.
@@ -103,7 +108,7 @@ services:
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
-      - pg_data:/var/lib/postgresql/data
+      - pg18_data:/var/lib/postgresql
     networks:
       - roomio_net
     logging: *default-logging
@@ -115,7 +120,7 @@ services:
       start_period: 30s
 
   pgbouncer:
-    image: edoburu/pgbouncer:v1.25.1-p0
+    image: edoburu/pgbouncer:v1.26.1-p0
     container_name: pgbouncer
     restart: always
     environment:
@@ -149,7 +154,7 @@ services:
       start_period: 10s
 
   redis:
-    image: redis:7-alpine
+    image: redis:8.12.1-alpine
     container_name: redis
     restart: always
     command:
@@ -168,7 +173,7 @@ services:
       retries: 3
 
   redis-broker:
-    image: redis:7-alpine
+    image: redis:8.12.1-alpine
     container_name: redis-broker
     restart: always
     command:
@@ -187,8 +192,10 @@ services:
       timeout: 3s
       retries: 3
 
+  # RabbitMQ 4.x cannot start on a 3.13 data directory without the 4.0 -> 4.2 chain, so 4.x gets a
+  # fresh external volume and the definitions are carried over (scripts/rabbitmq-upgrade-4.sh).
   rabbitmq:
-    image: rabbitmq:3.13-management
+    image: rabbitmq:4.4.1-management
     container_name: rabbitmq
     restart: always
     hostname: rabbitmq
@@ -198,7 +205,8 @@ services:
       RABBITMQ_NODENAME: rabbit@rabbitmq
       RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: ${RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS:-}
     volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
+      - rabbitmq4_data:/var/lib/rabbitmq
+      - ./rabbitmq/20-grms.conf:/etc/rabbitmq/conf.d/20-grms.conf:ro
     ports:
       - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
       - "5672"
@@ -327,19 +335,6 @@ services:
     tmpfs:
       - /prom_mp
 
-  celery-flower:
-    <<: *django-common
-    container_name: celery-flower
-    depends_on: *worker-depends
-    environment:
-      <<: *celery-env
-      PGAPPNAME: grms-celery-flower
-    command: celery -A config flower --port=5555 --max_tasks=2000 --basic_auth=${FLOWER_BASIC_AUTH:?FLOWER_BASIC_AUTH must be set (user:password)}
-    ports:
-      - "127.0.0.1:5555:5555"
-    tmpfs:
-      - /prom_mp
-
   # Restarts containers with unhealthy status (label autoheal=true).
   # Docker restart policy doesn't react to healthchecks; this sidecar closes
   # the gap: a hung celery worker (not answering inspect ping) gets recreated.
@@ -462,7 +457,7 @@ services:
   # ---------------------------------------------------------------------------
 
   proxy:
-    image: nginxproxy/nginx-proxy:1.11.0
+    image: nginxproxy/nginx-proxy:1.11.8
     container_name: proxy
     restart: always
     logging: *default-logging
@@ -498,7 +493,7 @@ services:
       start_period: 15s
 
   letsencrypt:
-    image: nginxproxy/acme-companion:2.5.2
+    image: nginxproxy/acme-companion:2.8.3
     container_name: letsencrypt
     restart: always
     logging: *default-logging
@@ -524,9 +519,16 @@ services:
 # =============================================================================
 
 volumes:
-  pg_data:
+  # Created by scripts/pg-upgrade-18.sh / scripts/rabbitmq-upgrade-4.sh (or `make init-volumes`
+  # on a fresh host). The old pg_data / rabbitmq_data volumes are no longer referenced, so
+  # `make down-v` cannot remove them: drop them by hand once the upgrade is confirmed.
+  pg18_data:
+    external: true
+    name: grms_pg18_data
+  rabbitmq4_data:
+    external: true
+    name: grms_rabbitmq4_data
   redis_broker_data:
-  rabbitmq_data:
   static_volume:
   media_volume:
   mqtt_app_logs:

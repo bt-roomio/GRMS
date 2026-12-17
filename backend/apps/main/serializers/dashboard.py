@@ -1,5 +1,6 @@
 import re
 
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from core.utils.serializers import ValidatorSerializer
@@ -70,6 +71,7 @@ class DashboardSerializer(serializers.ModelSerializer):
     users = serializers.SerializerMethodField()
     roles = DashboardRoleSerializer(many=True, read_only=True)
 
+    @extend_schema_field(DashboardUserSerializer(many=True))
     def get_users(self, instance):
         # Filtered in Python so a prefetched `users` is reused.
         active = [user for user in instance.users.all() if user.is_active]

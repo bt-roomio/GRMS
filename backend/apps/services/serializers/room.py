@@ -12,6 +12,7 @@ class RoomSerializer(serializers.ModelSerializer):
     type_name = serializers.CharField(read_only=True, allow_null=True)
 
     class Meta:
+        ref_name = "ServicesRoom"  # main.serializers has a RoomSerializer too
         model = Room
         fields = ("id", "number", "type_id", "type_name")
 

@@ -142,7 +142,7 @@ def get_tskv_dicts_batch(keys) -> dict:
 
     raws = redis_client.mget([f"prs_msg:tskv_dict:{key}" for key in redis_misses])
     db_misses = []
-    for key, raw in zip(redis_misses, raws):  # ty: ignore
+    for key, raw in zip(redis_misses, raws):
         if raw:
             data = orjson.loads(raw)
             _TSKV_DICT_MEMORY_CACHE[key] = {"data": data, "cached_at": current_time}

@@ -1,5 +1,4 @@
-from drf_yasg import openapi
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -17,15 +16,7 @@ class RoleQuickListView(TenantCachedMixin, APIView):
             Role.objects.quick_list(tenant=tenant_id, search_value=kwargs.get("search_value")).values("id", "name")
         )
 
-    @swagger_auto_schema(
-        tags=["Main, Simple"],
-        query_serializer=RoleQuickFilterParams(),
-        responses={
-            200: openapi.Response(
-                description="Success", examples={"application/json": [{"id": "uuid", "name": "string"}]}
-            )
-        },
-    )
+    @extend_schema(parameters=[RoleQuickFilterParams])
     @check_perms(["users.view_role"])
     def get(self, request):
         params = RoleQuickFilterParams.check(request.GET)

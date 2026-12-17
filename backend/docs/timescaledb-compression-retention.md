@@ -148,7 +148,7 @@ ls -l --time-style=full-iso /tmp/backups/
 **3. Версия и фоновые задачи TimescaleDB:**
 
 ```sql
-SELECT extversion FROM pg_extension WHERE extname = 'timescaledb';   -- 2.21.x
+SELECT extversion FROM pg_extension WHERE extname = 'timescaledb';   -- 2.32.x (до deploy/UPGRADE.md: 2.21.x)
 SHOW timescaledb.max_background_workers;                             -- default 16
 SELECT job_id, application_name, proc_name, hypertable_name, schedule_interval
 FROM timescaledb_information.jobs;
@@ -158,7 +158,7 @@ FROM timescaledb_information.jobs;
 
 ```bash
 df -h /var/lib/docker
-docker exec postgres du -sh /var/lib/postgresql/data/pg_wal
+docker exec postgres du -sh /var/lib/postgresql/18/docker/pg_wal   # PostgreSQL 16: /var/lib/postgresql/data/pg_wal
 ```
 
 Само сжатие места почти не требует: сжатая копия маленькая, исходник очищается сразу после.
@@ -476,8 +476,9 @@ WHERE d.key LIKE '%\_LOGS' AND t.ts >= date_trunc('day', now()) - INTERVAL '1 da
   все пачки в диапазоне. Кто сейчас активно использует `ts_idx` (726 тыс. сканов за 18 дней), неизвестно:
   при деградации смотреть медленные запросы в логе Postgres.
 - **Бэкап и восстановление.** `pg_dump` сжатой hypertable работает. Восстановление — только с
-  `timescaledb_pre_restore()` / `timescaledb_post_restore()` и в ту же версию TimescaleDB.
-- **Тесты.** CI использует TimescaleDB 2.21, политика из миграции создаётся и в тестовой БД. Фоновые
+  `timescaledb_pre_restore()` / `timescaledb_post_restore()` и в ту же версию TimescaleDB. Параллельный
+  `pg_restore -j` ломает каталог TimescaleDB: порядок, который работает, есть в `deploy/scripts/pg-upgrade-18.sh`.
+- **Тесты.** CI использует TimescaleDB 2.32 (PostgreSQL 18), политика из миграции создаётся и в тестовой БД. Фоновые
   воркеры там данные не сжимают: чанки свежие.
 - **Расширение `pgstattuple`** было создано на проде во время анализа. Оно ничего не меняет, при желании:
   `DROP EXTENSION pgstattuple;`.

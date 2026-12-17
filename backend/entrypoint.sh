@@ -21,7 +21,7 @@ fi
 
 # Keep below stop_grace_period of the backend service, or Docker sends SIGKILL first.
 exec gunicorn config.asgi:application \
-  --worker-class uvicorn.workers.UvicornWorker \
+  --worker-class uvicorn_worker.UvicornWorker \
   --workers "${WORKERS}" \
   --timeout "${GUNICORN_TIMEOUT:-30}" \
   --keep-alive 5 \

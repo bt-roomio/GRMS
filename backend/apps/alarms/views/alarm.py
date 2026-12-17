@@ -1,6 +1,7 @@
 from django.db.models import Count, Q
 from django.utils import timezone
 
+from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.generics import get_object_or_404
 from rest_framework.views import APIView, Response
@@ -20,23 +21,7 @@ from alarms.serializers.alarm import (
 )
 from alarms.services.keys import available_keys
 from alarms.services.state import acknowledge_alarm, assign_alarm, clear_alarm
-from alarms.swagger.alarm import (
-    ack_swagger,
-    assign_swagger,
-    available_keys_swagger,
-    bulk_ack_swagger,
-    bulk_clear_swagger,
-    clear_swagger,
-    comment_create_swagger,
-    comment_delete_swagger,
-    comment_update_swagger,
-    comments_list_swagger,
-    delete_swagger,
-    list_swagger,
-    retrieve_swagger,
-    summary_swagger,
-    types_swagger,
-)
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from fleet.utils.scope import tenant_scope
@@ -50,7 +35,7 @@ def get_alarm(request, pk) -> Alarm:
 class AlarmListView(APIView):
     """The journal and the live list in one place — they differ only by filter."""
 
-    @list_swagger()
+    @extend_schema(parameters=[AlarmFilterParams], responses=paginated(AlarmSerializer))
     @check_perms(["alarms.view_alarm"])
     def get(self, request):
         params = AlarmFilterParams.check(request.GET)
@@ -72,12 +57,11 @@ class AlarmListView(APIView):
 
 
 class AlarmDetailView(APIView):
-    @retrieve_swagger()
+    @extend_schema(responses=AlarmSerializer)
     @check_perms(["alarms.view_alarm"])
     def get(self, request, pk):
         return Response(AlarmSerializer(get_alarm(request, pk)).data)
 
-    @delete_swagger()
     @check_perms(["alarms.delete_alarm"])
     def delete(self, request, pk):
         alarm = get_alarm(request, pk)
@@ -88,7 +72,7 @@ class AlarmDetailView(APIView):
 
 
 class AlarmAckView(APIView):
-    @ack_swagger()
+    @extend_schema(request=None, responses=AlarmSerializer)
     @check_perms(["alarms.ack_alarm"])
     def post(self, request, pk):
         alarm = acknowledge_alarm(get_alarm(request, pk), timezone.now(), user=request.user)
@@ -97,7 +81,7 @@ class AlarmAckView(APIView):
 
 
 class AlarmClearView(APIView):
-    @clear_swagger()
+    @extend_schema(request=None, responses=AlarmSerializer)
     @check_perms(["alarms.clear_alarm"])
     def post(self, request, pk):
         alarm = get_alarm(request, pk)
@@ -108,7 +92,7 @@ class AlarmClearView(APIView):
 
 
 class AlarmAssignView(APIView):
-    @assign_swagger()
+    @extend_schema(request=AlarmAssignSerializer, responses=AlarmSerializer)
     @check_perms(["alarms.assign_alarm"])
     def post(self, request, pk):
         alarm = get_alarm(request, pk)
@@ -124,14 +108,14 @@ class AlarmAssignView(APIView):
 
 
 class AlarmCommentView(APIView):
-    @comments_list_swagger()
+    @extend_schema(responses=AlarmCommentSerializer(many=True))
     @check_perms(["alarms.view_alarm"])
     def get(self, request, pk):
         alarm = get_alarm(request, pk)
         comments = AlarmComment.objects.for_alarm(alarm.id)
         return Response(AlarmCommentSerializer(comments, many=True).data)
 
-    @comment_create_swagger()
+    @extend_schema(request=AlarmCommentCreateSerializer, responses={201: AlarmCommentSerializer})
     @check_perms(["alarms.change_alarm"])
     def post(self, request, pk):
         alarm = get_alarm(request, pk)
@@ -156,7 +140,7 @@ class AlarmCommentDetailView(APIView):
     did; letting anyone rewrite it would defeat the point of keeping it.
     """
 
-    @comment_update_swagger()
+    @extend_schema(request=AlarmCommentCreateSerializer, responses=AlarmCommentSerializer)
     @check_perms(["alarms.change_alarm"])
     def put(self, request, pk, comment_pk):
         comment = get_comment(request, pk, comment_pk)
@@ -172,7 +156,6 @@ class AlarmCommentDetailView(APIView):
         comment.save(update_fields=["comment"])
         return Response(AlarmCommentSerializer(comment).data)
 
-    @comment_delete_swagger()
     @check_perms(["alarms.change_alarm"])
     def delete(self, request, pk, comment_pk):
         get_comment(request, pk, comment_pk).delete()
@@ -180,14 +163,14 @@ class AlarmCommentDetailView(APIView):
 
 
 class AlarmBulkAckView(APIView):
-    @bulk_ack_swagger()
+    @extend_schema(request=AlarmBulkSerializer)
     @check_perms(["alarms.ack_alarm"])
     def post(self, request):
         return Response(bulk_apply(request, acknowledge_alarm, Q(acknowledged=False)))
 
 
 class AlarmBulkClearView(APIView):
-    @bulk_clear_swagger()
+    @extend_schema(request=AlarmBulkSerializer)
     @check_perms(["alarms.clear_alarm"])
     def post(self, request):
         return Response(bulk_apply(request, clear_alarm, Q(cleared=False)))
@@ -196,7 +179,7 @@ class AlarmBulkClearView(APIView):
 class AlarmSummaryView(APIView):
     """Counters for the dashboard tiles."""
 
-    @summary_swagger()
+    @extend_schema(parameters=[AlarmSummaryParams])
     @check_perms(["alarms.view_alarm"])
     def get(self, request):
         params = AlarmSummaryParams.check(request.GET)
@@ -219,7 +202,6 @@ class AlarmSummaryView(APIView):
 
 
 class AlarmTypeView(APIView):
-    @types_swagger()
     @check_perms(["alarms.view_alarm"])
     def get(self, request):
         types = (
@@ -239,7 +221,7 @@ class AvailableKeysView(APIView):
     the key silently never fires.
     """
 
-    @available_keys_swagger()
+    @extend_schema(parameters=[AvailableKeysParams])
     @check_perms(["main.view_deviceprofile"])
     def get(self, request):
         params = AvailableKeysParams.check(request.GET)

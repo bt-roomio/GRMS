@@ -7,13 +7,14 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
+from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import ValidationError
 from rest_framework.views import APIView, Response
 
 from core.utils.permission import check_perms
 from fleet.models import FleetAuditLog, FleetNode
 from fleet.netbird.exceptions import NetBirdError
-from fleet.swagger.enrollment import install_swagger
+from fleet.serializers.enrollment import InstallCommandSerializer
 from fleet.utils.audit import client_ip, log_action
 from fleet.utils.enroll import (
     EnrollmentError,
@@ -44,7 +45,7 @@ class FleetNodeInstallView(APIView):
     single-use setup key and no peer.
     """
 
-    @install_swagger()
+    @extend_schema(request=None, responses=InstallCommandSerializer)
     @check_perms(["fleet.enroll_fleetnode"])
     def post(self, request, pk):
         node = FleetNode.objects.get_node(pk, tenant_scope(request))

@@ -1,14 +1,14 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.utils.permission import check_perms
 from shuttle.models import AttributeKv
 from shuttle.serializers.remove_attribute import RemoveAttributeFilterParams, RemoveAttributeFilterPath
-from shuttle.swagger.remove_attribute import remove_attribute_swagger
 
 
 class RemoveAttribute(APIView):
-    @remove_attribute_swagger()
+    @extend_schema(parameters=[RemoveAttributeFilterParams])
     @check_perms(["shuttle.delete_attributekv"])
     def delete(self, request, *args, **kwargs):
         path = RemoveAttributeFilterPath.check(kwargs)

@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from typing import List, cast
+from typing import List
 
 import pytest
-from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
 from django.contrib.auth import authenticate
 from django.test import override_settings
 
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from core.tests.fixtures import db_fixture
 from fleet.tests.sshd import client_key, sshd  # noqa: F401 - fixtures for test_fleet_terminal
 from shuttle.demultiplexer import Demultiplexer
 from shuttle.utils.jwt_auth import JWTAuthMiddlewareStack
@@ -25,14 +25,13 @@ def channels_inmemory_layer():
         yield
 
 
-@pytest.fixture
-@database_sync_to_async
+@db_fixture
 def karina_token():
     user = authenticate(email="karina@gmail.com", password="password")
     if not user:
         return ""
 
-    refresh = cast(RefreshToken, RefreshToken.for_user(user))
+    refresh = RefreshToken.for_user(user)
     return refresh.access_token
 
 

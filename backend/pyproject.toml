@@ -1,127 +1,64 @@
 [project]
 name = "grms"
 version = "0.1.0"
-requires-python = "==3.12.*"
+requires-python = "==3.13.*"
 dependencies = [
-  "aio-pika==9.5.5",
-  "amqp==5.2.0",
-  "anyio==4.4.0",
-  "asgiref==3.9.1",
-  "bidict==0.23.1",
-  "billiard==4.2.0",
-  "celery==5.4.0",
-  "certifi==2025.1.31",
-  "cffi==1.16.0",
-  "channels==4.3.1",
+  # Only what the project uses directly (imports, INSTALLED_APPS, settings strings, CLI);
+  # transitive packages are pinned by uv.lock.
+  "aio-pika==10.2.3",
+  "asgiref==3.13.0",
+  "asyncssh==2.24.2",
+  "celery[redis]==5.7.0",
+  "channels==4.3.2",
   "channels-redis==4.3.0",
-  "charset-normalizer==3.4.1",
-  "click==8.1.7",
-  "click-didyoumean==0.3.1",
-  "click-plugins==1.1.1",
-  "click-repl==0.3.0",
-  "cron-descriptor==1.4.3",
-  "cryptography==42.0.8",
-  "Django==5.0.4",
-  "django-appconf==1.1.0",
-  "django-compat==1.0.15",
-  "django-cors-headers==4.3.1",
-  "django-crontab==0.7.1",
-  "django-group-model==1.0.1",
-  "django-redis==5.4.0",
-  "django-timezone-field==7.0",
-  "djangochannelsrestframework==1.3.0",
-  "djangorestframework==3.16.0",
-  "djangorestframework-simplejwt==5.3.1",
-  "drf-yasg==1.21.7",
-  "gunicorn==22.0.0",
-  "h11==0.14.0",
-  "httptools==0.6.1",
-  "idna==3.7",
-  "inflection==0.5.1",
-  "kombu==5.3.7",
-  "msgpack==1.0.8",
-  "packaging==24.0",
-  "paho-mqtt==2.1.0",
-  "pika==1.3.2",
-  "pillow==10.3.0",
-  "platformdirs==4.2.2",
-  "prompt_toolkit==3.0.47",
-  "psutil==6.0.0",
-  "psycopg2-binary==2.9.9",
-  "pycparser==2.22",
-  "PyJWT==2.8.0",
-  "python-crontab==3.2.0",
-  "python-dateutil==2.9.0.post0",
-  "python-dotenv==1.0.1",
-  "python-engineio==4.11.2",
-  "python-socketio==5.12.1",
-  "pytz==2024.1",
-  "PyYAML==6.0.1",
-  "redis==5.0.5",
-  "requests==2.32.3",
-  "setuptools==69.5.1",
-  "simple-websocket==1.1.0",
-  "websocket-client==1.8.0",
-  "six==1.16.0",
-  "sniffio==1.3.1",
-  "sqlparse==0.5.0",
-  "typing_extensions==4.12.2",
-  "tzdata==2024.1",
-  "uritemplate==4.1.1",
-  "urllib3==2.3.0",
-  "uvicorn==0.30.1",
-  "uvloop==0.19.0",
-  "vine==5.1.0",
-  "watchfiles==0.22.0",
-  "wcwidth==0.2.13",
-  "websockets==12.0",
-  "wsproto==1.2.0",
-  "rich==14.0.0",
-  "django-prometheus==2.4.1",
-  "prometheus_client==0.22.0",
-  "openpyxl==3.1.5",
+  "cryptography==51.0.1",
   "deep-translator==1.11.4",
-  "num2words==0.5.14",
-  "django-allauth==65.12.1",
-  "django-countries==8.1.1",
-  "flower>=2.0.1",
-  "graphifyy>=0.9.20",
-  "orjson>=3.11.9",
-  "asyncssh==2.23.1",
-  "orjson>=3.11.9",
+  "Django==5.2.20",
+  "django-allauth==65.23.1",
+  "django-cors-headers==4.9.0",
+  "django-prometheus==2.5.0",
+  "django-redis==7.0.0",
   "django-split-settings==1.3.2",
+  "djangochannelsrestframework==1.3.0",
+  "djangorestframework==3.18.3",
+  "djangorestframework-simplejwt==5.5.1",
+  "drf-spectacular==0.30.0",
+  "drf-spectacular-sidecar==2026.10.1",
+  "gunicorn==27.0.1",
+  "kombu==5.7.0",
+  "num2words==0.5.14",
+  "openpyxl==3.1.5",
+  "orjson==3.13.0",
+  "pika==1.5.1",
+  "pillow==13.0.0",
+  "prometheus_client==0.26.0",
+  "psutil==7.2.2",
+  "psycopg2-binary==2.9.13",
+  "PyJWT==2.15.1",
+  # Django loads the YAML fixtures (loaddata, the `fixtures` command) through PyYAML
+  "PyYAML==6.0.4",
+  "python-dateutil==2.9.0.post0",
+  "python-dotenv==1.2.4",
+  "redis==8.2.0",
+  "requests==2.34.2",
+  # [standard]: uvloop, httptools, and websockets, without which uvicorn serves no WebSockets
+  "uvicorn[standard]==0.56.0",
+  # gunicorn worker class (uvicorn.workers is deprecated)
+  "uvicorn-worker==0.4.0",
+  "websocket-client==1.9.2",
 ]
 
 [dependency-groups]
 dev = [
-  "django-stubs==5.1.1",
-  "django-stubs-ext==5.1.1",
-  "mypy-extensions==1.0.0",
-  "pathspec==0.12.1",
+  "celery-types==0.26.0",
+  "daphne==4.2.3",           # ASGI runserver for local development
+  "django-stubs==5.2.9",
   "pika-stubs==0.1.3",
-  "types-PyYAML==6.0.12.20240917",
-  "celery-types==0.23.0",
-  "pytest==8.4.0",
-  "pytest-asyncio==1.1.0",
-  "pytest-django==4.11.1",
-  "pre-commit>=4.6.0",
-  "ruff>=0.17.0",
-  "isort>=8.0.1",
-  # daphne: ASGI runserver for local development, plus its Twisted stack
-  "attrs==23.2.0",
-  "autobahn==23.6.2",
-  "Automat==22.10.0",
-  "constantly==23.10.4",
-  "daphne==4.1.2",
-  "hyperlink==21.0.0",
-  "incremental==22.10.0",
-  "pyasn1==0.6.0",
-  "pyasn1_modules==0.4.0",
-  "pyOpenSSL==24.1.0",
-  "service-identity==24.1.0",
-  "Twisted==24.3.0",
-  "txaio==23.1.1",
-  "zope.interface==6.4.post2",
+  "pre-commit>=4.7.0",
+  "pytest==9.2.0",
+  "pytest-asyncio==1.5.0",
+  "pytest-django==4.14.0",
+  "ruff>=0.17.6",
 ]
 
 [tool.uv]
@@ -169,12 +106,25 @@ section-order = [
 ]
 
 [tool.ruff.lint.isort.sections]
-drf = ["rest_framework", "rest_framework_simplejwt", "drf_yasg"]
+drf = ["rest_framework", "rest_framework_simplejwt", "drf_spectacular"]
 config = ["config"]
 
 [tool.pytest.ini_options]
 python_files = "tests.py test_*.py *_tests.py"
 asyncio_mode = "auto"
-filterwarnings = "ignore::DeprecationWarning"
+# Every async fixture is function-scoped, so this is the behaviour pytest-asyncio had by default
+asyncio_default_fixture_loop_scope = "function"
 DJANGO_SETTINGS_MODULE = "config.settings"
-addopts = "-p no:warnings"
+# Deprecations fail the run, so a Django/pytest upgrade shows what it breaks instead of hiding it.
+# Django's RemovedInDjangoXXWarning and pytest's PytestRemovedInXWarning are (Pending)DeprecationWarnings.
+filterwarnings = [
+  "error::DeprecationWarning",
+  "error::PendingDeprecationWarning",
+  "error:DateTimeField .* received a naive datetime:RuntimeWarning",
+  # Third-party: asyncssh keeps DSA support
+  "ignore:DSA is deprecated",
+  # Tests sign JWTs with the dev/CI SECRET_KEY; production keys are 50 characters (deploy/env.example)
+  "ignore::jwt.warnings.InsecureKeyLengthWarning",
+  # Each test runs inside a transaction, so every save the observers see happens in a savepoint
+  "ignore:Model observation with save points is unsupported",
+]

@@ -1,6 +1,7 @@
 from django.core.cache import cache
 from django.db.models import F
 
+from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import get_object_or_404
 from rest_framework.parsers import JSONParser
@@ -13,7 +14,6 @@ from services.mapping.engine import SKIP, MappingError
 from services.mapping.resolver import TagMapper, device_target
 from services.serializers.room import RoomSerializer
 from services.serializers.tag import TagUpdateSerializer
-from services.swagger.tags import tag_detail_get_swagger, tag_detail_put_swagger, tags_by_room_get_swagger
 from services.utils.composite_tags import execute_writes, plan_writes
 from services.utils.permissions import DoorLockPermission
 from services.utils.room_tags import ResolvedTag, paginated_room_tags, resolve_tag, tag_type_fields, tag_with_type
@@ -31,7 +31,7 @@ class TagsByRoomListView(APIView):
     permission_classes = (DoorLockPermission,)
     parser_classes = (JSONParser,)
 
-    @tags_by_room_get_swagger()
+    @extend_schema(parameters=[PaginationSerializer])
     def get(self, request, room_id):
         rooms = Room.objects.by_tenant(request.tenant).annotate(type_name=F("type__title"))
         room = get_object_or_404(rooms, pk=room_id)
@@ -44,11 +44,10 @@ class TagDetailView(APIView):
     permission_classes = (DoorLockPermission,)
     parser_classes = (JSONParser,)
 
-    @tag_detail_get_swagger()
     def get(self, request, tag_id):
         return Response(resolve_tag(request.tenant, tag_id, TagMapper(request.integration)).data)
 
-    @tag_detail_put_swagger()
+    @extend_schema(request=TagUpdateSerializer)
     def put(self, request, tag_id):
         serializer = TagUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

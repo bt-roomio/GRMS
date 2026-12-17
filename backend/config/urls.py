@@ -11,7 +11,7 @@ from django_prometheus import exports as prometheus_exports
 
 from main.metrics import update_device_metrics
 
-from .yasg import urlpatterns as doc_path
+from .schema import urlpatterns as doc_path
 
 
 def to_front_login(_):

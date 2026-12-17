@@ -5,12 +5,12 @@ import threading
 
 import pytest
 from asgiref.sync import SyncToAsync, sync_to_async
-from channels.db import database_sync_to_async
 from channels.layers import get_channel_layer
 from channels.testing import WebsocketCommunicator
 from djangochannelsrestframework.decorators import action
 from uvicorn.protocols.utils import ClientDisconnected
 
+from core.tests.fixtures import db_fixture
 from main.models import Room
 from shuttle.demultiplexer import Demultiplexer
 from shuttle.utils import demultiplexer as demux_module
@@ -28,8 +28,7 @@ def _clear_room_status_cache():
     rs._response_cache.clear()
 
 
-@pytest.fixture
-@database_sync_to_async
+@db_fixture
 def karina_tenant_id():
     return str(User.objects.get(email="karina@gmail.com").tenant_id)
 

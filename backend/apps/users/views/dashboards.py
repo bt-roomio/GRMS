@@ -1,7 +1,7 @@
 from django.db import transaction
 from django.db.models import F, OuterRef, Q, Subquery
 
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.views import APIView, Response
 
@@ -9,7 +9,6 @@ from main.models import Dashboard
 from main.serializers.dashboard import MyDashboardSerializer, SimpleDashboardSerializer
 from users.models import DashboardPosition, User
 from users.serializers.dashboard import DashboardOrderSerializer
-from users.swagger.dashboards import MyDashboardDetailSwagger, MyDashboardsSwagger
 
 
 def my_dashboards(user):
@@ -24,13 +23,13 @@ def my_dashboards(user):
 
 
 class MyDashboardsView(APIView):
-    @swagger_auto_schema(tags=["Users, My dashboards"], responses=MyDashboardsSwagger)
+    @extend_schema(responses=SimpleDashboardSerializer(many=True))
     def get(self, request):
         return Response(SimpleDashboardSerializer(my_dashboards(request.user), many=True).data)
 
 
 class MyDashboardDetailView(APIView):
-    @swagger_auto_schema(tags=["Users, My dashboards"], responses=MyDashboardDetailSwagger)
+    @extend_schema(responses=MyDashboardSerializer)
     def get(self, request, pk):
         # Looked up only among the caller's own dashboards, so anything else is a plain 404.
         instance = get_object_or_404(my_dashboards(request.user), pk=pk)
@@ -38,9 +37,7 @@ class MyDashboardDetailView(APIView):
 
 
 class MyDashboardsOrderView(APIView):
-    @swagger_auto_schema(
-        tags=["Users, My dashboards"], responses=MyDashboardsSwagger, request_body=DashboardOrderSerializer
-    )
+    @extend_schema(responses=SimpleDashboardSerializer(many=True), request=DashboardOrderSerializer)
     def put(self, request):
         available = my_dashboards(request.user)
         ids = DashboardOrderSerializer.check(request.data, context={"available": available})["ids"]

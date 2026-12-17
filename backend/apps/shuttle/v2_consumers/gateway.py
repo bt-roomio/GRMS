@@ -1,10 +1,17 @@
 from django.db.models import Prefetch
 from djangochannelsrestframework.observer.generics import action
 
+from core.schema import paginated
 from main.models import Device
 from main.serializers.device import GatewayListSerializer
+from shuttle.asyncapi import ws_schema
 from shuttle.models import AttributeKv
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
+
+PAGE = {
+    "type": "object",
+    "properties": {"page": {"type": "integer", "default": 1}, "size": {"type": "integer", "default": 15}},
+}
 
 
 class GatewayConsumer(BaseGenericAsyncAPIConsumer):
@@ -26,6 +33,7 @@ class GatewayConsumer(BaseGenericAsyncAPIConsumer):
 
         return qs.prefetch_related(Prefetch("attribute_kvs", queryset=attrs))
 
+    @ws_schema(reply=GatewayListSerializer(many=True))
     @action()
     def list(self, **kwargs):
         return self.get_data(**kwargs), 200
@@ -48,6 +56,7 @@ class GatewayConsumer(BaseGenericAsyncAPIConsumer):
                 request_id=request_id,
             )
 
+    @ws_schema(query_params=PAGE, reply=paginated(GatewayListSerializer), push=paginated(GatewayListSerializer))
     @action()
     async def list_subscribe(self, **kwargs):
         await self.send_list_paginated(**kwargs)

@@ -1,21 +1,19 @@
 from django.db.models import Count
 
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from main.models import DeviceProfile
 from main.serializers.device_profile import DeviceProfileFilterParams, DeviceProfileSerializer
-from main.swagger.device_profile import DeviceProfileDetailSwagger, DeviceProfileSwagger
 
 
 class DeviceProfileListView(APIView):
-    @swagger_auto_schema(
-        tags=["Main, Device Profile"], responses=DeviceProfileSwagger, query_serializer=DeviceProfileFilterParams()
-    )
+    @extend_schema(responses=paginated(DeviceProfileSerializer), parameters=[DeviceProfileFilterParams])
     @check_perms(["main.view_deviceprofile"])
     def get(self, request):
         params = DeviceProfileFilterParams.check(request.GET)
@@ -29,9 +27,7 @@ class DeviceProfileListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size"))
         return Response(data)
 
-    @swagger_auto_schema(
-        tags=["Main, Device Profile"], responses=DeviceProfileSwagger, request_body=DeviceProfileSerializer
-    )
+    @extend_schema(responses={201: DeviceProfileSerializer}, request=DeviceProfileSerializer)
     @check_perms(["main.add_deviceprofile"])
     def post(self, request):
         tenant_id = request.user.tenant_id
@@ -44,16 +40,14 @@ class DeviceProfileListView(APIView):
 
 
 class DeviceProfileDetailView(APIView):
-    @swagger_auto_schema(tags=["Main, Device Profile"], responses=DeviceProfileDetailSwagger)
+    @extend_schema(responses=DeviceProfileSerializer)
     @check_perms(["main.view_deviceprofile"])
     def get(self, request, pk):
         instance = get_object_or_404(DeviceProfile, pk=pk, tenant_id=request.user.tenant_id, active=True)
         serializer = DeviceProfileSerializer(instance)
         return Response(serializer.data)
 
-    @swagger_auto_schema(
-        tags=["Main, Device Profile"], responses=DeviceProfileDetailSwagger, request_body=DeviceProfileSerializer
-    )
+    @extend_schema(responses=DeviceProfileSerializer, request=DeviceProfileSerializer)
     @check_perms(["main.change_deviceprofile"])
     def put(self, request, pk):
         tenant_id = request.user.tenant_id
@@ -65,7 +59,6 @@ class DeviceProfileDetailView(APIView):
         serializer.save(tenant_id=request.user.tenant_id)
         return Response(serializer.data)
 
-    @swagger_auto_schema(tags=["Main, Device Profile"], responses={})
     @check_perms(["main.delete_deviceprofile"])
     def delete(self, request, pk):
         instance = get_object_or_404(

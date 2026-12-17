@@ -43,8 +43,8 @@ class MessengersWebhookTest(SimpleTestCase):
 
     def post(self, payload: dict, signature: str | None = None):
         body = json.dumps(payload).encode()
-        headers = {"HTTP_X_HUB_SIGNATURE_256": signature if signature is not None else sign(body)}
-        return self.client.post(self.url, body, content_type="application/json", **headers)
+        headers = {"X-Hub-Signature-256": signature if signature is not None else sign(body)}
+        return self.client.post(self.url, body, content_type="application/json", headers=headers)
 
     def test_handshake_returns_bare_challenge(self):
         response = self.verify()

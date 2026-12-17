@@ -1,85 +1,94 @@
 # roomio GRMS — Deploy
 
-Инструкция по развёртыванию и управлению сервисами.
+How to deploy and manage the services.
 
-## Структура
+## Layout
 
 ```
 deploy/
-├── docker-compose.yml          # Базовая конфигурация (prod)
-├── docker-compose.override.yml # Локальная разработка (применяется автоматически)
-├── docker-compose.prod.yml     # Prod-специфика: resource limits, закрытые порты
+├── docker-compose.yml          # Base configuration (prod)
+├── docker-compose.override.yml # Local development (applied automatically)
+├── docker-compose.prod.yml     # Prod specifics: resource limits, closed ports
 ├── docker-compose.nodered.yml  # Node-RED multi-tenant
-├── Makefile                    # Команды управления
-├── env.example                 # Шаблон переменных окружения
-├── .env.nodered.example        # Шаблон для Node-RED тенанта
+├── Makefile                    # Management commands
+├── env.example                 # Environment variable template
+├── .env.nodered.example        # Template for a Node-RED tenant
+├── UPGRADE.md                  # Infrastructure upgrade (PostgreSQL 18, RabbitMQ 4.4, ...)
+├── scripts/                    # Data migration scripts used by UPGRADE.md
+├── rabbitmq/                   # RabbitMQ config overrides (conf.d)
 ├── nginx/
-│   ├── proxy.conf              # Заголовки к бэкенду для всех хостов (+ X-Request-ID)
-│   └── vhost.d/                # Конфиги nginx-proxy (per-vhost), без proxy_set_header
+│   ├── proxy.conf              # Backend headers for every host (+ X-Request-ID)
+│   └── vhost.d/                # nginx-proxy per-vhost configs, without proxy_set_header
 └── monitoring/                 # Prometheus + Grafana + Alertmanager + Loki
 ```
 
-## Профили
+## Profiles
 
-| Профиль   | Сервисы                                                            |
+| Profile   | Services                                                           |
 | --------- | ------------------------------------------------------------------ |
 | `infra`   | postgres, pgbouncer, redis, redis-broker, rabbitmq                 |
 | `app`     | backend (django), celery-\*, mq-async, mews-websocket, pms-handler |
 | `iot`     | mqtt                                                               |
 | `front`   | frontend                                                           |
 | `proxy`   | nginx-proxy, letsencrypt                                           |
-| `nodered` | nodered (single-tenant, через основной compose)                    |
+| `nodered` | nodered (single-tenant, through the main compose)                  |
 
 ---
 
-## Первый запуск (production)
+## First run (production)
 
-### 1. Переменные окружения
+### 1. Environment variables
 
 ```bash
 cp env.example .env
-# Заполни .env — обязательные поля помечены "change_me"
+# Fill in .env: the required fields are marked "change_me"
 ```
 
-Ключевые переменные:
+Key variables:
 
-- `POSTGRES_PASSWORD`, `RABBITMQ_DEFAULT_PASS`, `DJANGO_SECRET_KEY` — сменить на случайные строки
-- `API_VIRTUAL_HOST`, `FRONTEND_VIRTUAL_HOST` — домены сервера
-- `LETSENCRYPT_EMAIL` — email для SSL-сертификатов
-- `BACKEND_IMAGE_TAG` — тег образа (`dev` или `latest`)
+- `POSTGRES_PASSWORD`, `RABBITMQ_DEFAULT_PASS`, `DJANGO_SECRET_KEY`: set to random strings
+- `API_VIRTUAL_HOST`, `FRONTEND_VIRTUAL_HOST`: the server's domains
+- `LETSENCRYPT_EMAIL`: email for the SSL certificates
+- `BACKEND_IMAGE_TAG`: image tag (`dev` or `latest`)
 
-### 2. Запуск инфраструктуры
+### 2. Start the infrastructure
+
+The Postgres and RabbitMQ volumes are declared `external`: on a new host they are created once,
+otherwise `up` fails with `external volume "grms_pg18_data" not found`. This is on purpose: on a
+server whose data is still in the old volumes (PostgreSQL 16 / RabbitMQ 3.13), `up` will not
+start an empty database but report that the upgrade has to run first ([UPGRADE.md](UPGRADE.md)).
 
 ```bash
+make init-volumes   # only on a new host without data
 make up-infra
 ```
 
-Дождись, пока все сервисы станут `healthy`:
+Wait until every service is `healthy`:
 
 ```bash
 make ps
 ```
 
-### 3. Первичная настройка Django
+### 3. Initial Django setup
 
 ```bash
 make migrate
 make shell s=backend
-# Внутри контейнера:
+# Inside the container:
 python manage.py createsuperuser
 python manage.py create_tenant
 ```
 
-### 4. Запуск приложения
+### 4. Start the application
 
 ```bash
-make up-app         # инфра + Django + Celery
+make up-app         # infra + Django + Celery
 make up-iot         # + MQTT
 make up-front       # + Frontend
 make up-proxy       # + nginx-proxy + SSL
 ```
 
-Или всё сразу:
+Or everything at once:
 
 ```bash
 make up-all
@@ -87,50 +96,50 @@ make up-all
 
 ---
 
-## Локальная разработка
+## Local development
 
-`docker-compose.override.yml` применяется **автоматически** при запуске без `-f`.
+`docker-compose.override.yml` is applied **automatically** when running without `-f`.
 
-Отличия от prod:
+Differences from prod:
 
-- Bind-mount кода (`../backend:/app`) — hot-reload без пересборки образа
-- Открытые порты: postgres `5433`, pgbouncer `6432`, redis `6379/6380`, rabbit `15672`
-- Django запускается через `uvicorn --reload` (не gunicorn); `daphne` в образ не входит (dev-зависимость)
-- Frontend запускается через `yarn dev` (Vite dev-сервер на порту `5173`)
-- `nginx-proxy` и `letsencrypt` не запускаются
+- Bind mount of the code (`../backend:/app`): hot reload without rebuilding the image
+- Open ports: postgres `5433`, pgbouncer `6432`, redis `6379/6380`, rabbit `15672`
+- Django runs under `uvicorn --reload` (not gunicorn); `daphne` is not in the image (dev dependency)
+- The frontend runs under `yarn dev` (Vite dev server on port `5173`)
+- `nginx-proxy` and `letsencrypt` are not started
 
-### Запуск backend в dev
+### Running the backend in dev
 
 ```bash
 make up-app
-# Backend доступен на http://localhost:8000
+# The backend is at http://localhost:8000
 ```
 
-### Запуск frontend в dev
+### Running the frontend in dev
 
 ```bash
 dc --profile infra --profile app --profile front up -d
-# Frontend доступен на http://localhost:5173
+# The frontend is at http://localhost:5173
 ```
 
 ---
 
-## Деплой обновлений
+## Deploying updates
 
-### Обновить всё приложение
+### Update the whole application
 
 ```bash
 make deploy
-# git pull + docker pull + перезапуск app-сервисов
+# git pull + docker pull + restart of the app services
 ```
 
-### Обновить только backend и воркеры
+### Update only the backend and the workers
 
 ```bash
 make deploy-backend
 ```
 
-### Обновить образы без перезапуска
+### Pull images without restarting
 
 ```bash
 make pull
@@ -138,158 +147,160 @@ make pull
 
 ---
 
-## Управление сервисами
+## Managing services
 
 ```bash
-make ps                    # статус всех контейнеров
-make logs s=backend        # логи сервиса (Ctrl+C для выхода)
-make logs                  # логи всех сервисов
-make restart s=backend     # перезапустить сервис
-make shell s=backend       # bash внутри контейнера
-make down                  # остановить все сервисы
-make down-v                # остановить и удалить volumes (ОСТОРОЖНО: удалит данные!)
+make ps                    # status of every container
+make logs s=backend        # service logs (Ctrl+C to exit)
+make logs                  # logs of every service
+make restart s=backend     # restart a service
+make shell s=backend       # bash inside the container
+make down                  # stop every service
+make down-v                # stop and remove volumes (CAUTION: deletes data!)
 ```
 
-### Django-команды
+### Django commands
 
 ```bash
-make migrate               # применить миграции
-make collectstatic         # собрать статику
-make shell s=backend       # войти в контейнер и выполнять команды вручную
+make migrate               # apply migrations
+make collectstatic         # collect static files
+make shell s=backend       # enter the container and run commands by hand
 ```
 
 ---
 
 ## Node-RED (multi-tenant)
 
-Каждый тенант — отдельный контейнер с изолированным volume и доменом.
+Each tenant is a separate container with its own volume and domain.
 
-### Автоматически (при создании тенанта)
+### Automatically (on tenant creation)
 
-При `NODERED_PROVISIONING_ENABLED=True` создание тенанта (admin API или `create_tenant`)
-ставит в `celery-low` задачу, которая:
+With `NODERED_PROVISIONING_ENABLED=True`, creating a tenant (admin API or `create_tenant`)
+queues a task on `celery-low` that:
 
-1. заводит в Cloudflare `CNAME <slug>.nodered.<NODERED_BASE_DOMAIN>` → `NODERED_DNS_TARGET`
-   (по умолчанию `API_VIRTUAL_HOST`), DNS-only. Без `NODERED_BASE_DOMAIN` берётся host из `FRONTEND_DOMAIN`;
-2. пишет `.env.nodered.<slug>` из `.env.nodered.example`;
-3. выполняет `docker compose ... --project-name nodered-<slug> up -d`;
-4. прописывает `https://<slug>.nodered.<domain>` в general settings тенанта (`roomio_node_url`).
+1. creates a Cloudflare `CNAME <slug>.nodered.<NODERED_BASE_DOMAIN>` → `NODERED_DNS_TARGET`
+   (`API_VIRTUAL_HOST` by default), DNS-only. Without `NODERED_BASE_DOMAIN` the host of
+   `FRONTEND_DOMAIN` is used;
+2. writes `.env.nodered.<slug>` from `.env.nodered.example`;
+3. runs `docker compose ... --project-name nodered-<slug> up -d`;
+4. sets `https://<slug>.nodered.<domain>` in the tenant's general settings (`roomio_node_url`).
 
-`<slug>` — название тенанта в виде `[a-z0-9-]` (`Flamingo Hotel` → `flamingo-hotel`).
-Статус и ошибка — в `tenant.additional_info["nodered"]`; повторить:
+`<slug>` is the tenant name as `[a-z0-9-]` (`Flamingo Hotel` → `flamingo-hotel`).
+The status and the error are in `tenant.additional_info["nodered"]`; to retry:
 `docker exec -it django python manage.py provision_nodered <id|title>`.
 
-`delete_tenant` останавливает контейнер (`down`, volume с flows сохраняется), переименовывает
-env-файл в `.env.nodered.<slug>.removed` и удаляет DNS-запись.
+`delete_tenant` stops the container (`down`, the volume with the flows is kept), renames the env
+file to `.env.nodered.<slug>.removed` and deletes the DNS record.
 
-Домен должен лежать в зоне `CLOUDFLARE_ZONE_ID` — иначе провижининг остановится с ошибкой
-«outside the Cloudflare zone», не заводя записи.
+The domain must be inside the `CLOUDFLARE_ZONE_ID` zone, otherwise provisioning stops with the
+error "outside the Cloudflare zone" without creating any record.
 
-Имя удалённого тенанта свободно: при повторном создании оно переиспользуется, а volume с flows
-прежнего отеля удаляется (`.removed` служит отметкой, что имя когда-то было занято).
+The name of a deleted tenant is free again: creating it again reuses it, and the volume with the
+previous hotel's flows is deleted (`.removed` marks that the name was taken once).
 
-Нужны переменные `CLOUDFLARE_API_TOKEN` (Zone.DNS:Edit), `CLOUDFLARE_ZONE_ID`, а на хосте —
-`docker login registry.gitlab.com` (конфиг монтируется из `DOCKER_CONFIG_DIR`, по умолчанию `~/.docker`).
-`celery-low` получает `/var/run/docker.sock` — это root-доступ к хосту.
+Needed: `CLOUDFLARE_API_TOKEN` (Zone.DNS:Edit), `CLOUDFLARE_ZONE_ID`, and on the host
+`docker login registry.gitlab.com` (the config is mounted from `DOCKER_CONFIG_DIR`, `~/.docker` by default).
+`celery-low` gets `/var/run/docker.sock`, which is root access to the host.
 
-### Подготовка тенанта вручную
+### Preparing a tenant by hand
 
 ```bash
 cp .env.nodered.example .env.nodered.nines
-# Заполни TENANT_NAME, NODERED_TENANT_ID, NODERED_VIRTUAL_HOST
+# Fill in TENANT_NAME, NODERED_TENANT_ID, NODERED_VIRTUAL_HOST
 ```
 
-### Управление тенантами
+### Managing tenants
 
 ```bash
-make nodered-up-nines          # поднять тенанта
-make nodered-down-nines        # остановить
-make nodered-restart-nines     # перезапустить
-make nodered-logs-nines        # логи
-make nodered-pull-nines        # обновить образ
+make nodered-up-nines          # start a tenant
+make nodered-down-nines        # stop it
+make nodered-restart-nines     # restart it
+make nodered-logs-nines        # logs
+make nodered-pull-nines        # update the image
 
-make nodered-up-all            # поднять всех (NODERED_TENANTS)
-make nodered-down-all          # остановить всех
+make nodered-up-all            # start all (NODERED_TENANTS)
+make nodered-down-all          # stop all
 ```
 
-По умолчанию `NODERED_TENANTS` — все `.env.nodered.<name>` в этой папке (кроме `example` и `*.removed`).
-Переопределить: `make nodered-up-all NODERED_TENANTS="nines map"`.
+By default `NODERED_TENANTS` is every `.env.nodered.<name>` in this folder (except `example` and `*.removed`).
+To override: `make nodered-up-all NODERED_TENANTS="nines map"`.
 
 ---
 
-## Мониторинг
+## Monitoring
 
-Стек: Prometheus + Grafana + Alertmanager + Blackbox Exporter + Node Exporter.
+Stack: Prometheus + Grafana + Alertmanager + Blackbox Exporter + Node Exporter + Loki/Alloy
+([monitoring/README.md](monitoring/README.md)).
 
 ```bash
 cd monitoring/
-cp .env.example .env          # заполни GRAFANA_ADMIN_PASSWORD, TELEGRAM_BOT_TOKEN и др.
+cp .env.example .env          # fill in GRAFANA_ADMIN_PASSWORD, TELEGRAM_BOT_TOKEN, etc.
 docker compose up -d
 ```
 
-Grafana доступна на `GRAFANA_VIRTUAL_HOST` (через nginx-proxy) или напрямую на порту `3000`.
+Grafana is served at `GRAFANA_VIRTUAL_HOST` (through nginx-proxy) or directly on port `3000`.
 
-### Цели для Blackbox (HTTPS мониторинг)
+### Blackbox targets (HTTPS monitoring)
 
-Файл `monitoring/targets/blackbox-https.yml` — **не в git** (server-specific).
-Создай по шаблону:
+`monitoring/targets/blackbox-https.yml` is **not in git** (server-specific).
+Create it from the template:
 
 ```bash
 cp monitoring/targets/blackbox-https.example.yml monitoring/targets/blackbox-https.yml
-# Заполни своими доменами
+# Fill in your domains
 ```
 
 ### Alertmanager (Telegram)
 
-Секреты `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHAT_ID` задаются в `monitoring/.env`.
-Файл `monitoring/alertmanager/alertmanager.yml` использует `${...}` — подстановка происходит при старте контейнера через `envsubst`.
+The `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` secrets are set in `monitoring/.env`.
+`monitoring/alertmanager/alertmanager.yml` uses `${...}`, substituted by `envsubst` when the container starts.
 
 ---
 
-## Prod-режим (resource limits)
+## Prod mode (resource limits)
 
 ```bash
 make up-all ENV=prod
-# Применяет docker-compose.prod.yml поверх базового
+# Applies docker-compose.prod.yml on top of the base file
 ```
 
-Prod-файл добавляет CPU/memory limits для всех сервисов и закрывает внешние порты.
+The prod file adds CPU/memory limits for every service and closes the external ports.
 
 ---
 
-## Устранение неполадок
+## Troubleshooting
 
-### PostgreSQL не стартует (WAL corruption)
+### PostgreSQL does not start (WAL corruption)
 
-Если postgres убит `signal 9` во время recovery и не может запуститься:
+If postgres was killed with `signal 9` during recovery and cannot start:
 
 ```bash
 make down
-docker compose --profile infra up postgres -d   # поднять только postgres и ждать
+docker compose --profile infra up postgres -d   # start only postgres and wait
 
-# Если signal 9 повторяется — сбросить WAL (dev-только, потеря данных):
+# If signal 9 keeps happening, reset the WAL (dev only, loses data):
 docker compose --profile infra stop postgres
-docker run --rm \
-  -v roomio_pg_data:/var/lib/postgresql/data \
-  timescale/timescaledb:2.21.0-pg16 \
-  pg_resetwal -f /var/lib/postgresql/data
+docker run --rm -u postgres \
+  -v grms_pg18_data:/var/lib/postgresql \
+  timescale/timescaledb:2.32.2-pg18 \
+  pg_resetwal -f /var/lib/postgresql/18/docker
 docker compose --profile infra up postgres -d
 ```
 
-### Django не видит Django (No module named 'django')
+### Django cannot find Django (No module named 'django')
 
-В dev: bind mount `../backend:/app` перекрывает `.venv`. Решение — named volume `backend_venv` уже настроен в `docker-compose.override.yml`. При смене зависимостей удали volume:
+In dev, the bind mount `../backend:/app` hides `.venv`. The fix, the named volume `backend_venv`, is already set up in `docker-compose.override.yml`. When the dependencies change, remove the volume:
 
 ```bash
 docker volume rm roomio_backend_venv
 ```
 
-и пересобери образ: `make build` (из `backend/`).
+and rebuild the image: `make build` (from `backend/`).
 
 ### pgbouncer unhealthy
 
-pgbouncer слушает на порту `5432` внутри контейнера (не `6432`). Healthcheck проверяет именно `5432`.
+pgbouncer listens on port `5432` inside the container (not `6432`). The healthcheck checks `5432`.
 
-### Сервис не находит зависимость (no such service)
+### A service cannot find a dependency (no such service)
 
-При явном `-f` нужно указывать все профили. Используй `make`-команды — они уже включают нужные профили.
+With an explicit `-f`, every profile has to be listed. Use the `make` commands: they already include the right profiles.

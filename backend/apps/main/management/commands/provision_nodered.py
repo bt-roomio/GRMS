@@ -30,6 +30,6 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"Queued Node-RED provisioning for '{tenant.title}'. "
-                'Progress: tenant.additional_info["nodered"] or Flower.'
+                'Progress: tenant.additional_info["nodered"] or the celery-low logs.'
             )
         )

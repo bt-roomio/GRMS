@@ -1,12 +1,12 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework.views import APIView, Response
 
 from access_manager.serializers.housekeeping_room import HousekeepingRoomSerializer
-from access_manager.swagger.housekeeping_room import housekeeping_room_swagger
 from core.utils.permission import check_perms
 
 
 class HousekeepingRoomView(APIView):
-    @housekeeping_room_swagger()
+    @extend_schema(request=HousekeepingRoomSerializer)
     @check_perms(["access_manager.change_group"])
     def post(self, request):
         serializer = HousekeepingRoomSerializer(

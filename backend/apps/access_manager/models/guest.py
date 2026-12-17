@@ -20,7 +20,7 @@ class GuestCard(UpdateByModel, BaseModel):
     is_blocked = models.BooleanField(default=False)
     # Channel of the last change (Guest.SOURCE); the acting user, if any, is in updated_by.
     updated_source = models.CharField(
-        choices=guest_sources,  # ty: ignore[invalid-argument-type]  # callable choices, Django 5.0+
+        choices=guest_sources,
         max_length=50,
         null=True,
         blank=True,

@@ -1,5 +1,4 @@
-from drf_yasg import openapi
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -20,15 +19,7 @@ class DeviceProfileQuickListView(TenantCachedMixin, APIView):
             ).values("id", "name")
         )
 
-    @swagger_auto_schema(
-        tags=["Main, Simple"],
-        query_serializer=DeviceProfileQuickFilterParams(),
-        responses={
-            200: openapi.Response(
-                description="Success", examples={"application/json": [{"id": "uuid", "name": "string"}]}
-            )
-        },
-    )
+    @extend_schema(parameters=[DeviceProfileQuickFilterParams])
     @check_perms(["main.view_deviceprofile"])
     def get(self, request):
         params = DeviceProfileQuickFilterParams.check(request.GET)

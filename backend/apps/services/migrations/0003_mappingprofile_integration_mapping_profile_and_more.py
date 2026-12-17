@@ -70,7 +70,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='mappingprofile',
-            constraint=models.CheckConstraint(check=models.Q(models.Q(('device__isnull', True), ('room_type__isnull', True), ('scope', 'tenant')), models.Q(('device__isnull', True), ('room_type__isnull', False), ('scope', 'room_type')), models.Q(('device__isnull', False), ('room_type__isnull', True), ('scope', 'device')), _connector='OR'), name='mapping_profile_target_matches_scope'),
+            constraint=models.CheckConstraint(condition=models.Q(models.Q(('device__isnull', True), ('room_type__isnull', True), ('scope', 'tenant')), models.Q(('device__isnull', True), ('room_type__isnull', False), ('scope', 'room_type')), models.Q(('device__isnull', False), ('room_type__isnull', True), ('scope', 'device')), _connector='OR'), name='mapping_profile_target_matches_scope'),
         ),
         migrations.AddConstraint(
             model_name='mappingprofile',
@@ -82,6 +82,6 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='mappingrule',
-            constraint=models.CheckConstraint(check=models.Q(('tag_names__len__gt', 0)), name='mapping_rule_tag_names_not_empty'),
+            constraint=models.CheckConstraint(condition=models.Q(('tag_names__len__gt', 0)), name='mapping_rule_tag_names_not_empty'),
         ),
     ]

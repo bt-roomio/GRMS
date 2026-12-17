@@ -1,7 +1,6 @@
 from django.utils import timezone
 
-from drf_yasg.utils import APIView
-from rest_framework.views import Response
+from rest_framework.views import APIView, Response
 
 from shuttle.models import TsKv, TsKvDictionary, TsKvLatest
 

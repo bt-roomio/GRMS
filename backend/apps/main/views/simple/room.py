@@ -1,12 +1,11 @@
-from drf_yasg import openapi
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.utils.permission import check_perms
 from core.utils.views import TenantCachedMixin
 from main.models import Room
-from main.serializers.room import RoomQuickFilterParams, RoomQuickFilterParamsSwagger
+from main.serializers.room import RoomQuickFilterParams
 
 
 class RoomQuickListView(TenantCachedMixin, APIView):
@@ -20,18 +19,8 @@ class RoomQuickListView(TenantCachedMixin, APIView):
             ).values("id", "number", "floor", "block")
         )
 
-    @swagger_auto_schema(
-        tags=["Main, Simple"],
-        query_serializer=RoomQuickFilterParamsSwagger(),
-        responses={
-            200: openapi.Response(
-                description="Success",
-                examples={
-                    "application/json": [{"id": "uuid", "number": "string", "floor": "string", "block": "string"}]
-                },
-            )
-        },
-    )
+    # RoomQuickFilterParams inherits the full room filter, but only search_value is used here.
+    @extend_schema(parameters=[OpenApiParameter("search_value", str)])
     @check_perms(["main.view_room"])
     def get(self, request):
         params = RoomQuickFilterParams.check(request.GET)

@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from access_manager.models import Group, Staff, StaffCard
@@ -22,6 +23,7 @@ class StaffSerializer(serializers.ModelSerializer):
         data["group"] = SimpleGroupSerializer(instance.group).data if instance.group else None
         return data
 
+    @extend_schema_field(StaffCardSerializer(many=True))
     def get_cards(self, obj):
         staff_cards = StaffCard.objects.filter(staff=obj, is_active=True).select_related("card")
         return StaffCardSerializer(staff_cards, many=True).data

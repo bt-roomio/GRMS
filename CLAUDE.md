@@ -8,10 +8,10 @@ GRMS (Guest Room Management System) is a Django-based IoT/smart hotel management
 
 ## Technology Stack
 
-- **Backend**: Django 5.0.4 with Django REST Framework
+- **Backend**: Django 5.2 LTS with Django REST Framework
 - **Package manager**: uv (`pyproject.toml` + `uv.lock`; there is no `requirements.txt`, generate one with `uv export --frozen --no-dev --no-hashes` if a tool needs it)
 - **Real-time**: Django Channels (WebSockets), served via Gunicorn/Uvicorn ASGI workers
-- **Database**: PostgreSQL 16 with TimescaleDB extension for time-series data, fronted by PgBouncer (transaction pooling)
+- **Database**: PostgreSQL 18 with TimescaleDB 2.32 extension for time-series data, fronted by PgBouncer (transaction pooling)
 - **Task Queue**: Celery on a dedicated `redis-broker` instance (separate from the `redis` cache/channel layer)
 - **Message Queue**: RabbitMQ for device communication, MQTT broker
 - **Auth**: JWT (djangorestframework-simplejwt), django-allauth (Google, Microsoft, Keycloak SSO)
@@ -159,10 +159,9 @@ There is no supervisord. Each process is its own Compose service, all built from
 3. **celery-default** - worker on the `default` queue (`-c 8`, max 100 tasks/child)
 4. **celery-low** - worker on the `low` queue (`-c 1`, max 50 tasks/child)
 5. **celery-beat** - periodic task scheduler
-6. **celery-flower** - Celery monitoring UI (port 5555, basic auth via `FLOWER_BASIC_AUTH`)
-7. **mq-async** - RabbitMQ async message handler (2 replicas; connects directly to Postgres, bypassing PgBouncer)
-8. **mews-websocket** - Mews WebSocket client for real-time events
-9. **pms-handler** - PMS message handler for external integrations
+6. **mq-async** - RabbitMQ async message handler (2 replicas; connects directly to Postgres, bypassing PgBouncer)
+7. **mews-websocket** - Mews WebSocket client for real-time events
+8. **pms-handler** - PMS message handler for external integrations
 
 Infra services: `postgres` (TimescaleDB), `pgbouncer`, `redis` (cache/channel layer), `redis-broker` (Celery broker/result), `rabbitmq`. Edge: `mqtt` (IoT), `frontend` (Vue), `proxy` (nginx-proxy) + `letsencrypt` (acme-companion). Each service sets its own `PGAPPNAME` (`grms-backend`, `grms-celery-*`, `grms-mq-async`, ...) for Postgres monitoring.
 
@@ -187,7 +186,8 @@ Abstract bases live in the `backend/apps/core/models/` package (`from core.model
 - RESTful API under `/api/v1/` (users, main, shuttle, access-manager, services, admin namespaces)
 - JWT authentication required by default
 - Pagination: 15 items per page (configurable via `page_size` query param)
-- Swagger/OpenAPI docs available (drf-yasg)
+- OpenAPI 3 schema via drf-spectacular: `/api/v1/schema/`, Swagger UI `/api/v1/swagger/`, ReDoc `/api/v1/redoc/`. Most views are plain `APIView`, so each method declares its shapes with a one-line `@extend_schema(request=..., responses=..., parameters=[FilterParams])`; wrap `pagination()` lists in `core.schema.paginated(Serializer)`. No tags/descriptions/examples
+- AsyncAPI 3.0 for the WebSocket API: `/api/v1/asyncapi.json`, UI `/api/v1/asyncapi/`. Built by `shuttle/asyncapi/generator.py` from `Demultiplexer.applications` and each consumer's `available_actions`, serializer schemas via drf-spectacular (shared with REST). Every `@action()` gets a one-line `@ws_schema(query_params=..., request=..., reply=..., push=...)` above it (inherited actions: `ws_actions = {name: WsAction(...)}` on the consumer); `shuttle/tests/test_asyncapi.py` builds it strictly and validates against the official schema. The fleet terminal is described by hand in `shuttle/asyncapi/terminal.py`. No CDN in the image: Swagger UI/ReDoc assets come from `drf-spectacular-sidecar`, the AsyncAPI UI bundle from the `asyncapi-ui` Dockerfile stage (npm tarball pinned by sha256; version in step with `UI_VERSION` in `shuttle/views/asyncapi.py`); a local checkout without it falls back to jsdelivr
 - URL routing: Each app has its own `urls.py` under app namespace
 
 ### Celery Tasks
@@ -226,7 +226,6 @@ Custom tasks can be added to app-specific `tasks.py` files using `@shared_task` 
 - Gateway monitoring via `DJANGO_IS_MONITORING_GATEWAYS` and `DJANGO_MONITOR_DISABLED_GATEWAYS`
 - Database metrics updated every 60s via Celery task
 - Standalone observability stack under `deploy/monitoring/` (Prometheus + Grafana + Alertmanager + node-exporter + blackbox, plus Loki + Alloy collecting every container's stdout), with Grafana dashboards and alert rules; alerts route to Telegram. Runs on the shared external `roomio_net` network.
-- Celery workers/queues can be inspected via Flower (`celery-flower` service, port 5555)
 
 ### Logging
 
@@ -255,7 +254,6 @@ Key variables (see `deploy/env.example` for the compose stack and `backend/.env`
 - Email: `EMAIL_*` variables
 - Frontend: `FRONTEND_DOMAIN`, `VITE_*` variables
 - Proxy/TLS (nginx-proxy + acme-companion): `API_VIRTUAL_HOST`, `FRONTEND_VIRTUAL_HOST`, `LETSENCRYPT_EMAIL`
-- Flower: `FLOWER_BASIC_AUTH` (user:password, required by the `celery-flower` service)
 
 ### Static & Media Files
 
@@ -281,7 +279,7 @@ Key variables (see `deploy/env.example` for the compose stack and `backend/.env`
 ## CI/CD
 
 GitLab CI pipeline (`.gitlab-ci.yml`) with stages:
-1. **test** - `uv sync --frozen` + `uv run python manage.py test` against TimescaleDB (2.21.0) and Redis 7 (uv image, Python 3.12)
+1. **test** - `uv sync --frozen` + `uv run python manage.py test` against TimescaleDB (2.32.2-pg18) and Redis 8 (uv image, Python 3.13)
 2. **build** - Build Docker image, push to GitLab registry (dev/latest tags)
 3. **staging** - Manual deployments to leto (dev environment)
 4. **production** - Manual deployments to grms (via jump host) and cloud environments
@@ -317,6 +315,7 @@ Note: Django will automatically generate migrations. Never write migrations manu
 2. Add route to `shuttle/router.py`
 3. Implement `connect`, `disconnect`, and message handlers
 4. Use demultiplexer for complex message routing
+5. Declare each `@action()` with `@ws_schema(...)` for the AsyncAPI document (the test fails otherwise)
 
 ### Adding a Celery Task
 
@@ -342,7 +341,7 @@ Note: Django will automatically generate migrations. Never write migrations manu
 ### Multi-Process Architecture
 - Each process is a separate Docker Compose service built from the same image (no supervisord)
 - Gunicorn uses Uvicorn workers for ASGI support (WebSockets)
-- Celery is split into per-priority workers (`critical`/`default`/`low`) plus beat and flower
+- Celery is split into per-priority workers (`critical`/`default`/`low`) plus beat
 - Each process has isolated Prometheus metrics via multiprocess mode (`PROMETHEUS_MULTIPROC_DIR`)
 
 ### WebSocket Architecture
@@ -363,6 +362,6 @@ Note: Django will automatically generate migrations. Never write migrations manu
 - Processes run as separate Compose services orchestrated by `deploy/Makefile` (no supervisord)
 - Update deployments via `make deploy-backend` / `make deploy-frontend` (or the CI production jobs); `entrypoint.sh` runs migrations and collectstatic on backend startup
 - Create tenant before first use via `create_tenant` command
-- Monitor metrics at the Prometheus endpoint (`/`), Grafana (`deploy/monitoring/`), and Flower (port 5555) for production health
+- Monitor metrics at the Prometheus endpoint (`/`) and Grafana (`deploy/monitoring/`) for production health
 - Never write migrations manually - always use `./manage.py makemigrations`
 - Before creating new features, check if similar patterns exist in the codebase

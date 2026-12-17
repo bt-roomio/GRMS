@@ -104,7 +104,7 @@ flowchart LR
 | `apps/alarms/services/attributes.py` | Writing the `notifyOnOffline` and `gatewayActive` server attributes |
 | `apps/alarms/notifications/` | Notification dispatcher and tenant settings |
 | `apps/alarms/channels/`, `apps/alarms/telegram/`, `apps/alarms/whatsapp/` | Delivery channels (Telegram, WhatsApp, email), HTTP clients for the Bot API and the WhatsApp Cloud API |
-| `apps/alarms/views/`, `urls.py`, `swagger/` | REST API |
+| `apps/alarms/views/`, `urls.py` | REST API |
 | `apps/alarms/v2_consumers/alarms.py` | The `alarms` WS stream |
 | `apps/alarms/observables/alarm.py` | Pushes changes to the `alarms_<tenant_id>` group |
 | `apps/alarms/tasks.py` | `evaluate_alarm_rules`, `dispatch_notifications`, `purge_alarms` |
@@ -1462,7 +1462,7 @@ No permission — `403 {"detail": "You do not have permission to perform this ac
 | `GET /api/v1/alarms/rule-templates/` | Template catalog for the builder |
 | `GET`, `PUT /api/v1/main/notification-settings/` | Tenant notification settings (Telegram, WhatsApp, email) |
 
-Swagger: the `Alarms` and `Alarm Rules` tags.
+Swagger: the `alarms` tag. The `alarms` WebSocket stream is in AsyncAPI (`/api/v1/asyncapi/`).
 
 ### 8.2. Rules
 

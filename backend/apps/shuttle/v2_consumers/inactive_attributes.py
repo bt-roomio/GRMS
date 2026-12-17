@@ -2,6 +2,7 @@ from asgiref.sync import sync_to_async
 from django.db.models import Q
 from djangochannelsrestframework.mixins import action
 
+from shuttle.asyncapi import ws_schema
 from shuttle.models import AttributeKv
 from shuttle.serializers.attributes import InactiveAttributesFilterParams, InactiveDeviceAttributeSerializer
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
@@ -66,6 +67,11 @@ class InactiveDeviceAttributeConsumer(BaseGenericAsyncAPIConsumer):
                 data = await sync_to_async(self.get_data)(query_params=params.get("query_params"))
                 await self.reply(data=data, action="list_subscribe", request_id=request_id)
 
+    @ws_schema(
+        query_params=InactiveAttributesFilterParams,
+        reply=InactiveDeviceAttributeSerializer(many=True),
+        push=InactiveDeviceAttributeSerializer(many=True),
+    )
     @action()
     async def list_subscribe(self, request_id, query_params, action):
         res = await self.send_list_paginated(action, query_params, request_id)

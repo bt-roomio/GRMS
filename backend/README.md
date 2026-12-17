@@ -32,7 +32,7 @@ make push TAG=my-tag    # кастомный тег
 
 ## Структура образа
 
-- Базовый образ: `ghcr.io/astral-sh/uv:python3.12-bookworm-slim`
+- Базовый образ: `ghcr.io/astral-sh/uv:0.13.14-python3.13-trixie-slim`
 - Пакетный менеджер: `uv` (два слоя — зависимости отдельно от кода)
 - Venv: `/app/.venv`
 - Рабочая директория: `/app`

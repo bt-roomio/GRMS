@@ -4,12 +4,12 @@ import pytest
 from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
 
+from core.tests.fixtures import db_fixture
 from main.models import Device
 from shuttle.models import AttributeKv
 
 
-@pytest.fixture
-@database_sync_to_async
+@db_fixture
 def test_gateway_device():
     return Device.objects.get(pk="c3d4e5f6-a7b8-9012-cdef-123456789012")
 

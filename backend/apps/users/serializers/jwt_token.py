@@ -1,12 +1,11 @@
-from typing import cast
-
 from django.contrib.auth.models import Permission
 
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.utils.constants import UI_PERMISSIONS
-from users.models import Role
+from users.models import Role, User
 
 
 def apply_claims(token, user):
@@ -29,7 +28,7 @@ def build_tokens_for(user):
     every derived access token instead of quietly dropping them on rotation.
     """
     grant_admin_permissions(user)
-    refresh = cast(RefreshToken, RefreshToken.for_user(user))
+    refresh = RefreshToken.for_user(user)
     apply_claims(refresh, user)
 
     return {"access": str(refresh.access_token), "refresh": str(refresh)}
@@ -52,6 +51,16 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         if email:
             attrs["email"] = email.lower()
         return super().validate(attrs)
+
+
+class CustomTokenRefreshSerializer(TokenRefreshSerializer):
+    def validate(self, attrs):
+        # simplejwt 5.5 loads the token's user with objects.get() and lets DoesNotExist through,
+        # so a refresh token of a deleted user (e.g. after delete_tenant) would be a 500, not a 401.
+        try:
+            return super().validate(attrs)
+        except User.DoesNotExist as exc:
+            raise AuthenticationFailed(self.error_messages["no_active_account"], "no_active_account") from exc
 
 
 def grant_admin_permissions(user):

@@ -1,10 +1,11 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.views import APIView, Response
 
 from access_manager.models import Staff
 from access_manager.serializers.staff import StaffFilterParams, StaffSerializer
-from access_manager.swagger.staff import staff_swagger
 from access_manager.utilits.dispatch_card_rpc import dispatch_card_rpc
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.perform_request import with_tenant
 from core.utils.permission import check_perms
@@ -12,7 +13,7 @@ from main.utils.access_context import get_staff_access_context
 
 
 class StaffListView(APIView):
-    @staff_swagger()
+    @extend_schema(parameters=[StaffFilterParams], responses=paginated(StaffSerializer))
     @check_perms(["access_manager.view_staff"])
     def get(self, request):
         params = StaffFilterParams.check(request.GET)
@@ -28,7 +29,7 @@ class StaffListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size"))  # pyright: ignore
         return Response(data)
 
-    @staff_swagger()
+    @extend_schema(request=StaffSerializer, responses={201: StaffSerializer})
     @check_perms(["access_manager.add_staff"])
     def post(self, request):
         data = with_tenant(request)
@@ -39,14 +40,14 @@ class StaffListView(APIView):
 
 
 class StaffDetailView(APIView):
-    @staff_swagger()
+    @extend_schema(responses=StaffSerializer)
     @check_perms(["access_manager.view_staff"])
     def get(self, request, pk):
         instance = get_object_or_404(Staff, pk=pk, tenant_id=request.user.tenant_id, is_active=True)
         serializer = StaffSerializer(instance)
         return Response(serializer.data)
 
-    @staff_swagger()
+    @extend_schema(request=StaffSerializer, responses=StaffSerializer)
     @check_perms(["access_manager.change_staff"])
     def put(self, request, pk):
         data = with_tenant(request)
@@ -56,7 +57,6 @@ class StaffDetailView(APIView):
         serializer.save()
         return Response(serializer.data)
 
-    @staff_swagger()
     @check_perms(["access_manager.delete_staff"])
     def delete(self, request, pk):
         instance = get_object_or_404(Staff, id=pk, tenant_id=request.user.tenant_id, is_active=True)

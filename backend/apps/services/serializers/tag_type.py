@@ -2,7 +2,7 @@ import json
 from dataclasses import dataclass
 from uuid import UUID
 
-from drf_yasg.utils import swagger_serializer_method
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from core.serializers.pagination import PaginationParams, PaginationSerializer
@@ -26,7 +26,7 @@ class TagTypeSerializer(serializers.ModelSerializer):
         model = TagType
         fields = ("id", "name", "tenant", "group", "tag_ranges", "created_at", "updated_at")
 
-    @swagger_serializer_method(serializer_or_field=serializers.ListField(child=serializers.JSONField()))
+    @extend_schema_field(serializers.ListField(child=serializers.JSONField()))
     def get_tag_ranges(self, obj):
         # Sorted in Python so a prefetched ``tag_ranges`` (list endpoint) is reused.
         ranges = sorted(obj.tag_ranges.all(), key=lambda r: (r.created_at, r.pk))
@@ -50,7 +50,7 @@ class TagTypeWriteSerializer(TenantUniqueNameSerializer):
 
     def get_fields(self):
         fields = super().get_fields()
-        if "tenant_id" in self.context:  # absent when drf-yasg builds the schema
+        if "tenant_id" in self.context:  # absent when drf-spectacular builds the schema
             fields["group"].queryset = TagTypeGroup.objects.by_tenant(self.context["tenant_id"])
         return fields
 

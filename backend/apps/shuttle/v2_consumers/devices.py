@@ -2,9 +2,11 @@ from typing import cast
 
 from djangochannelsrestframework.mixins import action
 
+from core.schema import paginated
 from main.models import Device
 from main.querysets.device import DeviceQuerySet
 from main.serializers.device import DeviceFilterParams, DeviceSerializer
+from shuttle.asyncapi import ws_schema
 from shuttle.v2_consumers.base_generics import BaseGenericAsyncAPIConsumer
 
 
@@ -34,6 +36,7 @@ class DevicesListConsumer(BaseGenericAsyncAPIConsumer):
         for request_id, params in list(self.subscribers.items()):
             await self.send_list_paginated(params.get("action"), params.get("query_params"), request_id)
 
+    @ws_schema(query_params=DeviceFilterParams, reply=paginated(DeviceSerializer), push=paginated(DeviceSerializer))
     @action()
     async def list_subscribe(self, request_id, action, query_params, **kwargs):
         await self.send_list_paginated(action, query_params, request_id)

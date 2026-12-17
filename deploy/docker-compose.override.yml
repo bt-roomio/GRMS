@@ -99,11 +99,6 @@ services:
       - /app/.venv
     command: celery -A config beat
 
-  celery-flower:
-    volumes:
-      - ../backend:/app
-      - /app/.venv
-
   mq-async:
     volumes:
       - ../backend:/app

@@ -1,9 +1,9 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
 
+from core.tests.fixtures import db_fixture
 from main.models import Device, Room
 
 
@@ -25,14 +25,12 @@ def _base_query_params(*, device_id: str, keys: list[str], **overrides) -> dict:
     }
 
 
-@pytest.fixture
-@database_sync_to_async
+@db_fixture
 def test_device():
     return Device.objects.get(pk="47aef21b-6cc9-4ec5-8573-1a6f491940c0")
 
 
-@pytest.fixture
-@database_sync_to_async
+@db_fixture
 def test_room():
     return Room.objects.get(pk="df77f910-2dcd-45cf-b6be-054c744561a7")
 

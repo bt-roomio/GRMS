@@ -1,16 +1,16 @@
 from django.contrib.auth.models import Permission
 from django.db.models import Prefetch
 
-from drf_yasg.utils import swagger_auto_schema
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import paginated
 from core.utils.pagination import pagination
 from core.utils.permission import check_perms
 from users.models import Role, User
 from users.serializers.user import UserDetailSerializer, UserParams, UserSerializer
-from users.swagger.users import UserDetailSwagger, UserSwagger
 from users.utils.tenant_access import available_tenants_qs
 
 
@@ -29,7 +29,7 @@ def reachable_users(request, queryset=None):
 
 
 class UserListView(APIView):
-    @swagger_auto_schema(tags=["Users, User"], responses=UserSwagger, query_serializer=UserParams)
+    @extend_schema(responses=paginated(UserSerializer), parameters=[UserParams])
     @check_perms(["users.view_user"])
     def get(self, request):
         params = UserParams.check(request.GET)
@@ -43,7 +43,7 @@ class UserListView(APIView):
         data = pagination(queryset, serializer, params.get("page"), params.get("size"))
         return Response(data)
 
-    @swagger_auto_schema(tags=["Users, User"], responses=UserSwagger, request_body=UserSerializer)
+    @extend_schema(responses={201: UserSerializer}, request=UserSerializer)
     @check_perms(["users.add_user"])
     def post(self, request):
         serializer = UserSerializer(data=request.data, context={"request": request})
@@ -53,7 +53,7 @@ class UserListView(APIView):
 
 
 class UserDetailView(APIView):
-    @swagger_auto_schema(tags=["Users, User"], responses=UserDetailSwagger)
+    @extend_schema(responses=UserDetailSerializer)
     def get(self, request, pk):
         queryset = User.objects.select_related("tenant").prefetch_related(
             "dashboards",
@@ -64,7 +64,7 @@ class UserDetailView(APIView):
         serializer = UserDetailSerializer(instance)
         return Response(serializer.data)
 
-    @swagger_auto_schema(tags=["Users, User"], responses=UserDetailSwagger, request_body=UserSerializer)
+    @extend_schema(responses=UserSerializer, request=UserSerializer)
     @check_perms(["users.change_user"])
     def put(self, request, pk):
         instance = get_object_or_404(reachable_users(request).active(), id=pk)
@@ -73,7 +73,6 @@ class UserDetailView(APIView):
         serializer.save()
         return Response(serializer.data)
 
-    @swagger_auto_schema(tags=["Users, User"], responses={})
     @check_perms(["users.delete_user"])
     def delete(self, request, pk):
         instance = get_object_or_404(reachable_users(request).active(), id=pk)

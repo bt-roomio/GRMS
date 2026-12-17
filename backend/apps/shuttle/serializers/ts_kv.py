@@ -87,5 +87,7 @@ class TsKvFilterParams(ValidatorSerializer):
     start_ts = serializers.DateTimeField()
     end_ts = serializers.DateTimeField()
     interval = serializers.IntegerField(default=60)  # Default is 60sec
-    agg = serializers.ChoiceField(choices=AGG, default=AGG["Min"], error_messages=default_error_messages)
+    # "Avg": the old default=AGG["Min"] made DRF build an empty Min() that get_history does not
+    # recognise, so it fell back to Avg; Django 5.2 rejects Min() without an expression.
+    agg = serializers.ChoiceField(choices=AGG, default="Avg", error_messages=default_error_messages)
     limit = serializers.IntegerField(default=100)

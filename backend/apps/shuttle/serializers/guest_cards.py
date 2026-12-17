@@ -29,13 +29,13 @@ class GuestCardSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
-    def get_guest_name(self, obj):
+    def get_guest_name(self, obj) -> str:
         guest = obj.guest
         if guest.lastname:
             return f"{guest.name} {guest.lastname}"
         return guest.name
 
-    def get_need_to_sync(self, obj):
+    def get_need_to_sync(self, obj) -> bool:
         return obj.card.needsyncdevice_set.filter(need_sync=True).exists()
 
 

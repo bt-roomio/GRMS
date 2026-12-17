@@ -1,12 +1,12 @@
 import logging
 
+from drf_spectacular.utils import extend_schema
 from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from access_manager.models import GuestPublicSpace
 from access_manager.serializers.guest_card import GuestCardRequestSerializer
-from access_manager.swagger.guest_card import guest_card_swagger
 from access_manager.utilits.check_card_assignment import get_card_assignments
 from main.models import Guest
 
@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 class GuestCardView(APIView):
-    @guest_card_swagger()
+    @extend_schema(request=GuestCardRequestSerializer)
     def post(self, request):
         from access_manager.utilits.dispatch_card_rpc import dispatch_card_rpc
         from main.utils.access_context import get_guest_access_context
