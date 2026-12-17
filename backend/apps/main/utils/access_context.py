@@ -20,9 +20,15 @@ def get_guest_access_context(guests: Guest | list[Guest]) -> dict:
     blocked_guest_cards = GuestCard.objects.filter(guest__in=guests, is_blocked=True)
     blocked_cards = list(blocked_guest_cards.values_list("card__number", flat=True))
     cards = list(guest_cards.values_list("card__number", flat=True))
-    guest_public_spaces = PublicSpace.objects.filter(
-        Q(guestpublicspace__guest__in=guests) | Q(room_type_public_spaces__room_type__room__guests__in=guests)
-    ).distinct()
+    # Evaluated now, like guest_rooms: callers capture the context before moving a guest and read its
+    # devices afterwards, and a lazy room-type lookup would already see the new room by then.
+    guest_public_spaces = list(
+        PublicSpace.objects.filter(
+            Q(guestpublicspace__guest__in=guests) | Q(room_type_public_spaces__room_type__room__guests__in=guests)
+        )
+        .distinct()
+        .values_list("id", flat=True)
+    )
 
     door_lock_devices = (
         Device.objects.filter(as_door_lock_room__in=guest_rooms, is_active=True).select_related("tenant").distinct()

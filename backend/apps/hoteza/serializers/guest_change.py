@@ -1,3 +1,5 @@
+import logging
+
 from hoteza.utils.exception import JsonValidationError
 
 from rest_framework import serializers
@@ -6,6 +8,8 @@ from core.utils.date import unix_to_datetime
 from main.models import Guest, Room, Tenant
 from main.serializers.guest import GuestMoveRoomSerializer
 from services.utils.const import HOTEZA
+
+logger = logging.getLogger(__name__)
 
 
 class GuestChangeSerializer(serializers.Serializer):
@@ -22,6 +26,9 @@ class GuestChangeSerializer(serializers.Serializer):
     swapFlag = serializers.CharField()
     profileNum = serializers.CharField(allow_null=True, allow_blank=True)
 
+    # Guest fields a change writes onto the stay
+    UPDATED_FIELDS = ("name", "lastname", "title", "language", "check_out")
+
     def validate_departureDateTS(self, value):
         try:
             return unix_to_datetime(int(value))
@@ -32,8 +39,9 @@ class GuestChangeSerializer(serializers.Serializer):
     def convert_fields(attrs):
         ret = {
             "hotelId": "hotel_id",
-            "guestFirstName": "name",
-            "guestName": "lastname",
+            # Same mapping as CheckInSerializer and the FIAS payloads, so a change does not swap the names
+            "guestName": "name",
+            "guestFirstName": "lastname",
             "oldRoom": "old_room",
             "roomNumber": "room_number",
             "arrivalDateTS": "check_in",
@@ -77,30 +85,69 @@ class GuestChangeSerializer(serializers.Serializer):
         return attrs
 
     def create(self, validated_data):
-        instance = Guest.objects.filter(
-            additional_info__pms_reg_num=validated_data.get("pms_reg_num"),
-            is_active=True,
-        )
-        if not instance:
+        tenant = validated_data["tenant"]
+        room = validated_data["room"]
+        old_room = validated_data.get("old_room")
+        pms_reg_num = validated_data.get("pms_reg_num")
+        stays = Guest.objects.of_reservation(tenant.id, pms_reg_num)
+        if not stays.exists():
             raise JsonValidationError({"result": 9, "message": "There is no guest with pms_reg_num!"})
 
-        if validated_data.get("old_room"):
-            serializer = GuestMoveRoomSerializer(
-                instance,
-                data={"from_room": validated_data.get("old_room").id, "to_room": validated_data.get("room").id},
-                context={"source": Guest.SOURCE.HOTEZA},
-            )
-            serializer.is_valid(raise_exception=True)
-            serializer.save()
+        # A reservation may hold several rooms (one Guest each): only the stay this change is about is
+        # touched, the other rooms get changes of their own from the PMS.
+        guests = []
+        if old_room:
+            in_old_room = list(stays.filter(room=old_room))
+            guests = self._named(in_old_room, validated_data) or in_old_room
+            # Only the moved stays: in a swap within the reservation the target room still holds the other one
+            self._move(guests, old_room, room)
 
-        validated_data.pop("hotel_id")
-        validated_data.pop("old_room")
-        validated_data.pop("pms_reg_num")
-        validated_data.pop("room_share")
-        validated_data.pop("swap_flag")
-        validated_data.pop("profile_num")
-        validated_data.pop("room_number")
-        validated_data.pop("old_room") if validated_data.get("old_room") else None
+        if not guests:
+            guests = list(Guest.objects.of_reservation_in_room(tenant.id, pms_reg_num, room))
+            if not guests:
+                raise JsonValidationError(
+                    {"result": 9, "message": f"There is no guest with pms_reg_num in room {room.number}!"}
+                )
+            # A single-room reservation GRMS still has in another room: move it here, as the PMS says
+            if guests[0].room_id != room.id:
+                self._move(guests, guests[0].room, room)
 
-        instance.update(**validated_data)
-        return instance
+        fields = {key: validated_data[key] for key in self.UPDATED_FIELDS if key in validated_data}
+        if len(guests) > 1:
+            named = self._named(guests, validated_data)
+            if named:
+                guests = named
+            else:
+                # The message carries one person, it must not be stamped onto every stay sharing the room
+                fields = {key: value for key, value in fields.items() if key == "check_out"}
+
+        for guest in guests:
+            for key, value in fields.items():
+                setattr(guest, key, value)
+            guest.save(update_fields=list(fields))
+        return guests
+
+    @staticmethod
+    def _named(guests, validated_data):
+        """The stays among `guests` of the person the message names."""
+        return [
+            guest
+            for guest in guests
+            if guest.name == validated_data.get("name") and guest.lastname == validated_data.get("lastname")
+        ]
+
+    @staticmethod
+    def _move(guests, from_room, to_room):
+        guests = list(guests)
+        if not guests:
+            return
+        if from_room is None:
+            logger.warning("Guest change: cannot move guests %s without a room", [str(g.id) for g in guests])
+            return
+        serializer = GuestMoveRoomSerializer(
+            guests,
+            data={"from_room": from_room.id, "to_room": to_room.id},
+            context={"source": Guest.SOURCE.HOTEZA},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()

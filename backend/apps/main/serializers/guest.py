@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from access_manager.utilits.dispatch_card_rpc import dispatch_card_rpc
 from access_manager.utilits.move_guest_cards import move_guest_cards
+from access_manager.utilits.shared_cards import revoke_guest_cards_from_devices
 from core.utils.serializers import ValidatorSerializer
 from main.models import Guest, Room
 from main.utils.access_context import get_guest_access_context
@@ -90,14 +91,9 @@ class GuestSerializer(serializers.ModelSerializer):
 
         access_context = get_guest_access_context(instance)
 
-        if instance.room_id:
-            old_room = Room.objects.prefetch_related("guests").filter(id=instance.room_id).first()
-            if old_room and len(old_room.guests.all()) == 1:
-                old_room.save(update_fields=["state"])
-
-        new_room = validated_data.get("room") and Room.objects.filter(id=validated_data.get("room").id).first()
-        if new_room and not new_room.guests.exists():
-            new_room.save(update_fields=["state"])
+        old_room_id = instance.room_id
+        new_room = validated_data.get("room")
+        room_changed = "room" in validated_data and (new_room.id if new_room else None) != old_room_id
 
         # An extension moves an existing check-out later. A guest without one has nothing
         # to extend: its blocked cards were blocked by hand, not by auto_block.
@@ -124,10 +120,10 @@ class GuestSerializer(serializers.ModelSerializer):
             devices = access_context.get("devices", [])
             cards = access_context.get("cards")
             source, actor = self._actor()
-            for device in devices:
-                result = dispatch_card_rpc(
-                    str(device.id), cards, 0, user=actor_id(actor), guest_id=str(instance.id), source=source
-                )
+            results = revoke_guest_cards_from_devices(
+                [instance], devices, cards, user=actor_id(actor), guest_id=str(instance.id), source=source
+            )
+            for result in results:
                 not result.get("success") and deactivate_result.update({"success": False})
 
             if room and len(room.guests.filter(is_active=True, is_reservation=False)) <= 1:
@@ -138,6 +134,17 @@ class GuestSerializer(serializers.ModelSerializer):
             instance.mark_checked_out(*self._actor())
 
         updated = super().update(instance, validated_data)
+
+        if room_changed:
+            # Recomputed only now that the guest is saved in the new room: the state is derived from
+            # the rooms' active guests, so doing it earlier would leave both rooms in their old state.
+            for room in Room.objects.filter(id__in=[new_room and new_room.id, old_room_id]):
+                room.save(update_fields=["state"])
+            if updated.is_active:
+                source, actor = self._actor()
+                move_guest_cards(
+                    updated, access_context, get_guest_access_context(updated), source=source, user=actor_id(actor)
+                )
 
         if room_to_update:
             logger.info("Updating Room %s state to Available", room_to_update.id)

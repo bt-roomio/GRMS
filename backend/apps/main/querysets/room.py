@@ -19,7 +19,6 @@ from django.db.models import (
 )
 from django.db.models.functions import Cast, Coalesce, JSONObject
 
-from access_manager.utilits.dispatch_card_rpc import dispatch_card_rpc
 from core.querysets.base_queryset import BaseQuerySet
 from shuttle.models import AttributeKv, TsKvDictionary, TsKvLatest
 
@@ -245,18 +244,20 @@ class RoomQuerySet(BaseQuerySet):
         return query
 
     def guest_checkout(self, room_id, user=None):
+        from access_manager.utilits.shared_cards import revoke_guest_cards_from_devices
         from main.models import Guest, Room
         from main.utils.access_context import get_guest_access_context
 
         deactivate_result = {"success": True}
         query = self.filter(id=room_id, state__contains=[Room.CheckedIn])
         guests = Guest.objects.filter(room_id=room_id, is_active=True)
-        access_context = get_guest_access_context(list(guests))
+        guest_list = list(guests)
+        access_context = get_guest_access_context(guest_list)
         devices = access_context.get("devices", [])
         cards = access_context.get("cards", [])
 
-        for device in devices:
-            result = dispatch_card_rpc(str(device.id), cards, 0, user=user, source=Guest.SOURCE.ROOMIO)
+        results = revoke_guest_cards_from_devices(guest_list, devices, cards, user=user, source=Guest.SOURCE.ROOMIO)
+        for result in results:
             not result.get("success") and deactivate_result.update({"success": False})  # pyright: ignore
 
         checked_out = guests.update(is_active=False, check_out_source=Guest.SOURCE.ROOMIO, check_out_by_id=user)

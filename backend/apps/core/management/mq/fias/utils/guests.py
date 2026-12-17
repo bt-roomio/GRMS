@@ -99,10 +99,11 @@ def resolve_guests_for_keydelete(tenant_id, room_name, reservation_number):
 def resolve_guests_for_datachange(tenant_id, reservation_number, old_room_name, room_name):
     """Find every active guest a FIAS `datachange` applies to.
 
-    `pms_reg_num` is not unique — `CheckInSerializer` matches on it without room scoping,
-    so a recycled reservation number can hit a stale stay. Whenever `oldRoomName` is
-    given it wins: guests are taken from that room, narrowed by reservation number only
-    when that narrowing actually matches something.
+    `pms_reg_num` is not unique: a multi-room reservation has one stay per room, and a
+    recycled reservation number can hit a stale stay. Whenever `oldRoomName` is given it
+    wins: guests are taken from that room, narrowed by reservation number only when that
+    narrowing actually matches something. Without it, only the stay in `roomName` is
+    taken, or the single other room of a one-room reservation (which is then moved).
     """
     guests = Guest.objects.filter(tenant_id=tenant_id, is_active=True)
 
@@ -111,9 +112,15 @@ def resolve_guests_for_datachange(tenant_id, reservation_number, old_room_name, 
     elif reservation_number:
         # No oldRoomName means no move, so the target room says nothing about who this is:
         # guessing by it would stamp the message onto whoever happens to live there.
-        matched = guests.filter(additional_info__pms_reg_num=reservation_number)
-        if not matched.exists():
+        if not guests.filter(additional_info__pms_reg_num=reservation_number).exists():
             raise LookupFailure(f"Reservation {reservation_number} not found")
+        # A multi-room reservation has a stay per room and the message is about the one in roomName;
+        # dragging the stays of its other rooms there would merge the rooms into one.
+        matched = Guest.objects.of_reservation_in_room(
+            tenant_id, reservation_number, resolve_room(tenant_id, room_name)
+        )
+        if not matched.exists():
+            raise LookupFailure(f"Reservation {reservation_number} spans several rooms, none of them {room_name}")
     else:
         matched = _guests_in_room(guests, tenant_id, room_name, None)
 

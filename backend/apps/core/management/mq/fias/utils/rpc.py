@@ -1,6 +1,7 @@
 import logging
 
 from access_manager.utilits.dispatch_card_rpc import dispatch_card_rpc
+from access_manager.utilits.shared_cards import cards_to_revoke, devices_needed_elsewhere, release_shared_cards
 from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
 from main.models import Device, Guest
 from main.utils.access_context import get_guest_access_context
@@ -64,6 +65,12 @@ def send_rpc_to_guest_devices(guest, card_uid, access):
 
     if access == 0 and not context.get("guest_cards"):
         return True, "Operation completed"
+
+    if access == 0:
+        # A card shared with another room of the reservation stays where that room still needs it
+        needed = devices_needed_elsewhere([card_uid], [guest])
+        devices = [dev for dev in devices if cards_to_revoke(dev.id, [card_uid], needed)]
+        release_shared_cards([guest], needed, source=Guest.SOURCE.FIAS)
 
     errors = []
     successes = []

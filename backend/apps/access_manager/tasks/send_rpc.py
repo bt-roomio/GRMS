@@ -75,7 +75,7 @@ def send_rpc_request(
                 result = (
                     deactivate_staff_card(staff)
                     if staff_id
-                    else deactivate_guest_card(cards, device, sync, user, source)
+                    else deactivate_guest_card(cards, device, sync, user, source, guest=guest)
                 )
                 result.update({"room": room_number, "public_spaces": public_spaces})
                 return result
