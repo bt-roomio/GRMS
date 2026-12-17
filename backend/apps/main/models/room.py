@@ -77,6 +77,14 @@ class Room(FullCleanOnSaveMixin, UpdateByModel, BaseModel):
         if self.state is not None and self.Available in self.state and self.CheckedIn in self.state:
             raise ValidationError({"state": "The state field cannot contain both Available and CheckedIn."})
 
+    def save_after_check_out(self) -> None:
+        """
+        Recompute the state after a guest check-out. The mark lets the post_save signal tell a
+        check-out from other ways a room gets free (a guest moved out, a reservation canceled).
+        """
+        self.__dict__["_after_check_out"] = True
+        self.save(update_fields=["state"])
+
     class Meta:
         db_table = "main_room"
         ordering = ("id",)

@@ -1,4 +1,5 @@
 import logging
+from collections import defaultdict
 from datetime import datetime
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from django.utils import timezone
 
 from core.rabbitmq.config import close_rabbitmq, connect_to_rabbitmq, send_to_rabbitmq
 from main.models import Device, GlobalSettingsTemplate
+from main.services.device_attributes import RESET_TEMPLATE_TAGS_AFTER_CHECKOUT, reset_template_tags_after_checkout
 from shuttle.models import AttributeKv, Relation
 from shuttle.utils.attributes_message import build_attributes_message
 from shuttle.utils.find_compatible_field import find_compatible_field
@@ -27,10 +29,80 @@ def apply_template(template: GlobalSettingsTemplate, room_ids: list[UUID]) -> li
     Attributes are written with one bulk upsert per call; the websocket publish and the
     RabbitMQ push of the shared attributes run in Celery once the transaction commits.
     """
+    devices = list(Device.objects.filter(room_id__in=room_ids, is_active=True).values_list("id", "tenant_id"))
+    return _write_template(template, devices, count_usage=True)
+
+
+def reapply_templates_after_checkout(room_id: UUID) -> list[UUID]:
+    """
+    After a check-out, re-apply to the room's devices the template they were last given
+    (SERVER_SCOPE ``template_id``) with its current config, undoing what the guest changed.
+
+    Only devices whose own ``reset_template_tags_after_checkout`` attribute is true, or whose
+    tenant has the general setting on, are reset. Devices without a template, or whose template
+    was deleted, are skipped. ``used`` is not incremented: it counts manual applications.
+    """
+    devices = dict(Device.objects.filter(room_id=room_id, is_active=True).values_list("id", "tenant_id"))
+    if not devices:
+        return []
+
+    server_attrs: dict[UUID, dict] = {}
+    for attr in AttributeKv.objects.filter(
+        entity_id__in=devices,
+        attribute_type=AttributeKv.SERVER_SCOPE,
+        attribute_key__in=(TEMPLATE_ID_KEY, RESET_TEMPLATE_TAGS_AFTER_CHECKOUT),
+    ):
+        server_attrs.setdefault(attr.entity_id, {})[attr.attribute_key] = attr.get_value
+
+    tenant_switch = {tenant_id: reset_template_tags_after_checkout(tenant_id) for tenant_id in set(devices.values())}
+    by_template: dict[str, list[tuple[UUID, UUID]]] = defaultdict(list)
+    for device_id, tenant_id in devices.items():
+        attrs = server_attrs.get(device_id, {})
+        template_id = attrs.get(TEMPLATE_ID_KEY)
+        if template_id and (tenant_switch[tenant_id] or attrs.get(RESET_TEMPLATE_TAGS_AFTER_CHECKOUT) is True):
+            by_template[str(template_id)].append((device_id, tenant_id))
+    if not by_template:
+        return []
+
+    templates = {
+        str(template.id): template
+        for template in GlobalSettingsTemplate.objects.filter(
+            id__in=_valid_uuids(by_template), tenant_id__in=set(devices.values())
+        )
+    }
+    reset: list[UUID] = []
+    for template_id, template_devices in by_template.items():
+        template = templates.get(template_id)
+        if template is None:
+            logger.warning("Room %s: template %s no longer exists, devices not reset", room_id, template_id)
+            continue
+        # A template belongs to one tenant; never push it to another tenant's device.
+        own = [(device_id, tenant_id) for device_id, tenant_id in template_devices if tenant_id == template.tenant_id]
+        reset.extend(_write_template(template, own, count_usage=False))
+    logger.info("Room %s: template re-applied to %d devices after check-out", room_id, len(reset))
+    return reset
+
+
+def _valid_uuids(values) -> list[UUID]:
+    result = []
+    for value in values:
+        try:
+            result.append(UUID(value))
+        except ValueError:
+            logger.warning("Ignoring malformed template_id %r", value)
+    return result
+
+
+def _write_template(
+    template: GlobalSettingsTemplate, devices: list[tuple[UUID, UUID]], *, count_usage: bool
+) -> list[UUID]:
+    """
+    Write the template to the devices (``config`` to SHARED_SCOPE, its id to SERVER_SCOPE) with one bulk
+    upsert; the websocket publish and the RabbitMQ push run in Celery once the transaction commits.
+    """
     from main.tasks import push_shared_attributes_task
     from shuttle.tasks import publish_updates_attribute_batch_task
 
-    devices = list(Device.objects.filter(room_id__in=room_ids, is_active=True).values_list("id", "tenant_id"))
     device_ids = [device_id for device_id, _ in devices]
     shared_fields = find_compatible_field(template.config or {})
     scoped_fields = [
@@ -63,7 +135,8 @@ def apply_template(template: GlobalSettingsTemplate, room_ids: list[UUID]) -> li
             update_fields=[*VALUE_FIELDS, "last_update_ts"],
             unique_fields=["entity_type", "attribute_type", "entity_id", "attribute_key"],
         )
-        GlobalSettingsTemplate.objects.filter(pk=template.pk).update(used=F("used") + 1)
+        if count_usage:
+            GlobalSettingsTemplate.objects.filter(pk=template.pk).update(used=F("used") + 1)
 
         transaction.on_commit(lambda: publish_updates_attribute_batch_task.delay(updates_by_device))
         if shared:

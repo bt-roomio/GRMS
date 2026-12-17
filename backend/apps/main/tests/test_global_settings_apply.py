@@ -64,7 +64,7 @@ class ApplyGlobalSettingsTemplateTest(GlobalSettingsDevicesMixin, BaseTestCase):
         self.assertEqual(response.data["devices"], [self.gateway.id])
 
         self.assertEqual(self.attrs(self.gateway, AttributeKv.SHARED_SCOPE), CONFIG)
-        self.assertEqual(self.attrs(self.gateway, AttributeKv.SERVER_SCOPE), {"template_id": str(self.template.id)})
+        self.assertEqual(self.attrs(self.gateway, AttributeKv.SERVER_SCOPE)["template_id"], str(self.template.id))
         self.assertEqual(self.attrs(self.inactive, AttributeKv.SHARED_SCOPE), {})
         self.assertEqual(self.attrs(self.sub_device, AttributeKv.SHARED_SCOPE), {})
 
@@ -103,7 +103,7 @@ class ApplyGlobalSettingsTemplateTest(GlobalSettingsDevicesMixin, BaseTestCase):
         )
         self.assertEqual(attr.str_v, "low")
         self.assertIsNone(attr.long_v)
-        self.assertEqual(self.attrs(self.gateway, AttributeKv.SERVER_SCOPE), {"template_id": str(other.id)})
+        self.assertEqual(self.attrs(self.gateway, AttributeKv.SERVER_SCOPE)["template_id"], str(other.id))
 
     def test_room_without_devices(self, push, publish):
         room = Room.objects.create(number="103", floor="1", block="1", tenant_id=TENANT_ID)
@@ -118,7 +118,7 @@ class ApplyGlobalSettingsTemplateTest(GlobalSettingsDevicesMixin, BaseTestCase):
     def test_empty_config_still_sets_template_id(self, push, publish):
         empty = GlobalSettingsTemplate.objects.create(name="Empty", config={}, tenant_id=TENANT_ID)
         self.apply(template_id=empty.id)
-        self.assertEqual(self.attrs(self.gateway, AttributeKv.SERVER_SCOPE), {"template_id": str(empty.id)})
+        self.assertEqual(self.attrs(self.gateway, AttributeKv.SERVER_SCOPE)["template_id"], str(empty.id))
         push.assert_not_called()
 
     def test_template_of_another_tenant_is_rejected(self, push, publish):

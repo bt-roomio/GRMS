@@ -342,7 +342,7 @@ def handle_checkout(validated_data):
             validated_data.get("pms_id"),
         )
         publish_guest_changes(guest)
-        guest.room.save(update_fields=["state"])
+        guest.room.save_after_check_out()
         revoke_guest_cards(guest, old_guest_context, source=Guest.SOURCE.MEWS)
     except Guest.DoesNotExist:
         logger.warning("⚠ No active guests found with pms_id: %s", validated_data.get("pms_id"))

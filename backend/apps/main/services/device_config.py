@@ -22,6 +22,7 @@ from django.db import transaction
 from rest_framework import serializers
 
 from main.models import Device, DeviceProfile, Room, RoomType
+from main.services.device_attributes import init_device_server_attributes
 from shuttle.models import AttributeKv, Relation, TsKvDictionary, TsKvLatest
 
 DEFAULT_PROFILE_NAME = "Default"
@@ -101,6 +102,10 @@ def create_devices_from_config(*, tenant, gateway: Device, devices: list[Canonic
 
     # Always re-fetch so dev_map is complete (covers pre-existing + new).
     dev_map = {d.name: d for d in Device.objects.filter(tenant=tenant, name__in=unique_names, is_active=True)}
+    # bulk_create skips post_save, so new devices get their initial server attributes here.
+    init_device_server_attributes(
+        [dev_map[device.name].id for device in to_create if device.name in dev_map], tenant.id
+    )
 
     # 4) Upsert TsKvDictionary for every distinct timeseries tag.
     all_ts_tags = {tag for dev in devices for tag in dev.timeseries}

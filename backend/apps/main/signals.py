@@ -4,6 +4,7 @@ import time
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
+from django.db import transaction
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
@@ -15,6 +16,7 @@ from main.observables.device import publish_device
 from main.observables.guest import publish_guest_changes
 from main.observables.room_detail import publish_room_detail_changes
 from main.observables.room_status import publish_room_status
+from main.services.device_attributes import init_device_server_attributes
 from main.utils.default_state import AttributeConfig, update_room_device_attributes
 from shuttle.models import AttributeKv
 
@@ -22,7 +24,9 @@ logger = logging.getLogger(__name__)
 
 
 @receiver(post_save, sender=Device)
-def device_post_save(instance: Device, **kwargs):
+def device_post_save(instance: Device, created=False, raw=False, **kwargs):
+    if created and not raw:
+        init_device_server_attributes([instance.id], instance.tenant_id)
     publish_room_status(instance)
     publish_device(instance)
     invalidate_quick_cache("devices", instance.tenant_id)
@@ -115,12 +119,28 @@ def room(instance: Room, **kwargs) -> None:
     # "checked in", so repeated PMS events and guest edits must not reach the devices.
     update_fields = kwargs.get("update_fields", []) or []
     old_state = instance.__dict__.pop("_state_before_save", None)
+    after_check_out = instance.__dict__.pop("_after_check_out", False)
+    if after_check_out and _became_free(old_state, instance.state):
+        _schedule_template_reset(instance)
     if not (settings.TESTING or settings.DEBUG or "state" not in update_fields) and _check_in_changed(
         old_state, instance.state
     ):
         _update_room_devices_status(instance)
 
     publish_room_detail_changes(instance)
+
+
+def _became_free(old_state: list | None, new_state: list) -> bool:
+    """The room had a checked-in guest and has none left (others may still be in it after one checks out)."""
+    return old_state is not None and Room.CheckedIn in old_state and Room.CheckedIn not in new_state
+
+
+def _schedule_template_reset(room: Room) -> None:
+    """Re-apply the room devices' last global settings template once the check-out is committed."""
+    from main.tasks import reapply_templates_after_checkout_task
+
+    room_id = str(room.id)
+    transaction.on_commit(lambda: reapply_templates_after_checkout_task.delay(room_id))
 
 
 def _check_in_changed(old_state: list | None, new_state: list) -> bool:

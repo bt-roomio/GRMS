@@ -261,7 +261,7 @@ class RoomQuerySet(BaseQuerySet):
 
         checked_out = guests.update(is_active=False, check_out_source=Guest.SOURCE.ROOMIO, check_out_by_id=user)
         for room in query:
-            room.save(update_fields=["state"])
+            room.save_after_check_out()
         return checked_out, deactivate_result
 
     def block_floors(self, tenant):

@@ -2,6 +2,7 @@ import logging
 import subprocess
 from datetime import time as time_cls
 from datetime import timedelta
+from uuid import UUID
 
 from celery import shared_task
 from django.db.models import Count, Q
@@ -46,7 +47,7 @@ def auto_check_out():
     for room in rooms_with_active_guest_counts:
         room.state = safely_remove(room.state, Room.CheckedIn)
         room.state.append(Room.Available)
-        room.save(update_fields=["state"])
+        room.save_after_check_out()
 
     logger.info("auto checkout task successfully finish.")
 
@@ -128,3 +129,11 @@ def push_shared_attributes_task(device_ids: list[str], attributes: dict):
     from main.services.global_settings import push_shared_attributes
 
     push_shared_attributes(device_ids, attributes)
+
+
+@shared_task(name="main.tasks.reapply_templates_after_checkout_task", ignore_result=True)
+def reapply_templates_after_checkout_task(room_id: str):
+    """Re-apply the last global settings template to a room's devices after a check-out."""
+    from main.services.global_settings import reapply_templates_after_checkout
+
+    reapply_templates_after_checkout(UUID(room_id))

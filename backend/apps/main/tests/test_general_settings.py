@@ -54,6 +54,7 @@ class GeneralSettingsTest(BaseTestCase):
             "auto_checkout",
             "auto_checkout_time",
             "aggregate_db",
+            "reset_template_tags_after_checkout",
             "main_dashboard",
             "room_fields",
         ]
@@ -94,6 +95,19 @@ class GeneralSettingsTest(BaseTestCase):
         self.assertEqual(response.status_code, 200)
         for key, val in payload.items():
             self.assertEqual(response.data[key], val, f"Mismatch for {key}")
+
+    def test_reset_template_tags_after_checkout_defaults_to_false(self):
+        response = self.get(self.url)
+        assert response.data is not None
+        self.assertIs(response.data["reset_template_tags_after_checkout"], False)
+
+    def test_put_update_reset_template_tags_after_checkout(self):
+        response = self.put(self.url, data={"reset_template_tags_after_checkout": True}, format="json")
+        assert response.data is not None
+        self.assertEqual(response.status_code, 200)
+        self.assertIs(response.data["reset_template_tags_after_checkout"], True)
+        tenant = Tenant.objects.get(id=self.tenant_id)
+        self.assertIs(tenant.additional_info["general_settings"]["reset_template_tags_after_checkout"], True)
 
     def test_put_update_timezone(self):
         """PUT updates timezone."""

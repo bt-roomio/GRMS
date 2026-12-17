@@ -112,6 +112,7 @@ class GuestSerializer(serializers.ModelSerializer):
                 blocked_guest_cards.update(is_blocked=False)
 
         room_to_update = None
+        checked_out = False
         if "is_reservation" in validated_data:
             room_to_update = instance.room
             if instance.is_reservation and validated_data["is_reservation"] is False:
@@ -131,6 +132,7 @@ class GuestSerializer(serializers.ModelSerializer):
 
             if room and len(room.guests.filter(is_active=True, is_reservation=False)) <= 1:
                 room_to_update = room
+                checked_out = True
 
             self._deactivate_result = deactivate_result
             instance.mark_checked_out(*self._actor())
@@ -139,7 +141,10 @@ class GuestSerializer(serializers.ModelSerializer):
 
         if room_to_update:
             logger.info("Updating Room %s state to Available", room_to_update.id)
-            room_to_update.save(update_fields=["state"])
+            if checked_out:
+                room_to_update.save_after_check_out()
+            else:
+                room_to_update.save(update_fields=["state"])
             self.context["deactivate_results"] = deactivate_result
 
         return updated
