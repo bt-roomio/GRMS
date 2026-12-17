@@ -400,14 +400,20 @@ services:
   # ---------------------------------------------------------------------------
 
   mqtt:
-    image: registry.gitlab.com/grms1/mqtt-broker:test
+    image: registry.gitlab.com/grms1/mqtt-broker:${MQTT_IMAGE_TAG:-test}
     container_name: mqtt-broker
     hostname: mqtt-broker
     restart: unless-stopped
+    # Ключи в томе certs принадлежат root:${CERTS_GID} с правами 640 (FILES_GID/FILES_PERMS
+    # в сервисе letsencrypt); пользователь образа roomio читает их через эту группу.
+    group_add:
+      - "${CERTS_GID:-1883}"
     ports:
-      - "${MQTT_EXTERNAL_PORT:-9000}:9999"
+      - "${MQTT_EXTERNAL_PORT:-9000}:9999"            # MQTT без TLS (нужен мосту roomio-rabbitmq-bridge)
+      - "${MQTT_TLS_EXTERNAL_PORT:-8883}:8883"        # MQTT over TLS
     volumes:
       - mqtt_app_logs:/app/logs
+      - certs:/certs:ro
     logging: *default-logging
     environment:
       GRMS_PROTOCOL: http
@@ -419,6 +425,11 @@ services:
       QUEUE_PASSWORD: ${RABBITMQ_DEFAULT_PASS}
       MAX_LOG_DAYS: "7"
       LOGGING_LEVEL: ${MQTT_LOGGING_LEVEL:-WARNING}
+      # TLS-listener (roomio/config.py). Сертификат выпускает и продлевает acme-companion,
+      # брокер сам перечитывает файлы после продления (roomio/tls.py).
+      MQTT_TLS_BIND: 0.0.0.0:8883
+      MQTT_TLS_CERTFILE: /certs/${MQTT_TLS_DOMAIN:-${FRONTEND_VIRTUAL_HOST}}.crt
+      MQTT_TLS_KEYFILE: /certs/${MQTT_TLS_DOMAIN:-${FRONTEND_VIRTUAL_HOST}}.key
     networks:
       - roomio_net
     depends_on:
@@ -500,6 +511,10 @@ services:
     environment:
       NGINX_PROXY_CONTAINER: proxy
       DEFAULT_EMAIL: ${LETSENCRYPT_EMAIL}
+      # Группа, которой разрешено читать приватные ключи (её получает сервис mqtt через group_add).
+      # acme-companion выставляет владельца и права при старте и при каждой проверке/продлении.
+      FILES_GID: "${CERTS_GID:-1883}"
+      FILES_PERMS: "640"
     volumes:
       - html:/usr/share/nginx/html
       - dhparam:/etc/nginx/dhparam
