@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from unittest import mock
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from jsonschema import Draft7Validator
 from jsonschema.protocols import Validator
@@ -83,6 +83,7 @@ class AsyncApiDocumentTest(TestCase):
 
 
 class AsyncApiViewTest(TestCase):
+    @override_settings(ALLOWED_HOSTS=["grms.example.com"])
     def test_document_names_the_requesting_server(self):
         response = self.client.get(
             reverse("asyncapi-schema"), HTTP_HOST="grms.example.com", HTTP_X_FORWARDED_PROTO="https"

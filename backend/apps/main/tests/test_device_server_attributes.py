@@ -1,3 +1,6 @@
+from pathlib import Path
+
+import yaml
 from django.urls import reverse
 
 from core.tests.base import BaseTestCase
@@ -7,6 +10,9 @@ from shuttle.models import AttributeKv
 
 TENANT_ID = "28c81921-f78e-4864-87d2-cec674f19d1c"
 GATEWAY_ID = "c3d4e5f6-a7b8-9012-cdef-123456789012"
+FIXTURE_DEVICE_IDS = [
+    row["pk"] for row in yaml.safe_load((Path(__file__).parents[1] / "fixtures" / "device.yaml").read_text())
+]
 
 
 class DeviceServerAttributesTest(BaseTestCase):
@@ -81,4 +87,9 @@ class DeviceServerAttributesTest(BaseTestCase):
         self.assertIs(self.switch_of(device.id), True)
 
     def test_fixture_devices_are_untouched(self):
-        self.assertFalse(AttributeKv.objects.filter(attribute_key=RESET_TEMPLATE_TAGS_AFTER_CHECKOUT).exists())
+        # Scoped to the fixture's devices: async tests elsewhere (fleet) create devices through
+        # sync_to_async on their own connections, and those committed rows outlive their test.
+        attributes = AttributeKv.objects.filter(
+            attribute_key=RESET_TEMPLATE_TAGS_AFTER_CHECKOUT, entity_id__in=FIXTURE_DEVICE_IDS
+        )
+        self.assertFalse(attributes.exists())
