@@ -10,6 +10,10 @@ Each channel target keeps its own ``AlarmNotification`` rows, so targets
 deliver independently: a refused mailbox never delays Telegram, a Telegram
 retry never sends the email twice, and a WhatsApp number that timed out is
 retried alone without paying for the numbers that already got it.
+
+A target over its tenant's message budget (WhatsApp's daily limit) gets its
+alarms marked ``skipped`` instead of sent: they are never announced there,
+neither raise nor clear, rather than arriving as a backlog the next day.
 """
 
 import logging
@@ -22,7 +26,7 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
-from alarms.channels.base import ChannelNotConfigured, DeliveryError, NotificationChannel
+from alarms.channels.base import ChannelNotConfigured, DeliveryError, NotificationChannel, QuotaExceeded
 from alarms.channels.registry import default_channels
 from alarms.models import Alarm, AlarmNotification
 from alarms.notifications.settings import (
@@ -58,7 +62,7 @@ def dispatch(
 ) -> dict:
     now = now or timezone.now()
     channels = list(channels) if channels is not None else default_channels()
-    stats = {"tenants": 0, "raised": 0, "cleared": 0, "failed": 0, "out_of_time": False}
+    stats = {"tenants": 0, "raised": 0, "cleared": 0, "failed": 0, "skipped": 0, "out_of_time": False}
     deadline = time.monotonic() + budget_sec
     # Channels the installation cannot use this tick (no bot token, no SMTP
     # sender): every remaining tenant would hit the same wall.
@@ -96,6 +100,11 @@ def dispatch(
                     send(channel, key, tenant, target_config, raised, cleared)
                 except RateLimited:
                     logger.info("%s rate limit reached for tenant %s; deferring to the next tick", key, tenant.id)
+                    continue
+                except QuotaExceeded as exc:
+                    mark_skipped(key, [alarm.id for alarm in raised], [alarm.id for alarm in cleared], now)
+                    stats["skipped"] += len(raised) + len(cleared)
+                    logger.warning("%s skipped for tenant %s: %s", key, tenant.id, exc)
                     continue
                 except ChannelNotConfigured as exc:
                     unavailable.add(channel.name)
@@ -144,10 +153,10 @@ def pending_raised(key: str, tenant_id, settings_data: dict, now: datetime):
 
 def pending_cleared(key: str, tenant_id):
     # Only alarms whose raise this channel announced: no "resolved" message
-    # for an incident nobody was told about.
+    # for an incident nobody was told about (or whose raise was skipped).
     return (
         Alarm.objects.filter(
-            Exists(AlarmNotification.objects.filter(alarm=OuterRef("pk"), channel=key, cleared_at=None)),
+            Exists(AlarmNotification.objects.filter(alarm=OuterRef("pk"), channel=key, cleared_at=None, skipped=False)),
             tenant_id=tenant_id,
             cleared=True,
         )
@@ -185,6 +194,17 @@ def mark_sent(key: str, raised_ids: list, cleared_ids: list, now: datetime) -> N
         )
     if cleared_ids:
         AlarmNotification.objects.filter(alarm_id__in=cleared_ids, channel=key).update(cleared_at=now)
+
+
+def mark_skipped(key: str, raised_ids: list, cleared_ids: list, now: datetime) -> None:
+    """Handled without a message: neither retried nor followed by a clear."""
+    if raised_ids:
+        AlarmNotification.objects.bulk_create(
+            [AlarmNotification(alarm_id=alarm_id, channel=key, raised_at=now, skipped=True) for alarm_id in raised_ids],
+            ignore_conflicts=True,
+        )
+    if cleared_ids:
+        AlarmNotification.objects.filter(alarm_id__in=cleared_ids, channel=key).update(cleared_at=now, skipped=True)
 
 
 def record_error(tenant, channel_name: str, description: str) -> None:

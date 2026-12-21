@@ -81,6 +81,7 @@ class TenantSerializer(serializers.ModelSerializer):
             "region",
             "state",
             "postal_code",
+            "whatsapp_daily_limit",
         )
 
 
@@ -110,6 +111,13 @@ class UpdateTenantSerializer(serializers.ModelSerializer):
         pinned = request.user.tenant_group_id if request else None
         if pinned and (value is None or value.pk != pinned):
             raise serializers.ValidationError("You can only manage hotels of your own chain.")
+        return value
+
+    def validate_whatsapp_daily_limit(self, value):
+        """roomio pays for these messages: a chain admin is a customer, not roomio."""
+        request = self.context.get("request")
+        if request and request.user.tenant_group_id and value != self.instance.whatsapp_daily_limit:  # ty: ignore
+            raise serializers.ValidationError("Only roomio administrators can change the WhatsApp limit.")
         return value
 
     def update(self, instance, validated_data):
@@ -147,6 +155,7 @@ class UpdateTenantSerializer(serializers.ModelSerializer):
             "postal_code",
             "additional_info",
             "tenant_profile",
+            "whatsapp_daily_limit",
             "gateways",
         )
         extra_kwargs: ClassVar[dict[str, dict[str, bool]]] = {

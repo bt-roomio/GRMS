@@ -13,6 +13,14 @@ class ChannelNotConfigured(Exception):
     """
 
 
+class QuotaExceeded(Exception):
+    """
+    The tenant used up its message budget for the period (WhatsApp's daily
+    limit). The dispatcher marks the alarms as handled without sending, so they
+    do not pile up into a burst once the budget renews.
+    """
+
+
 class DeliveryError(Exception):
     """The channel answered, but the message did not go out."""
 

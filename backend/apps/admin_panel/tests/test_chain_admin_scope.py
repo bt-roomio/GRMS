@@ -106,6 +106,13 @@ class ChainAdminScopeTest(BaseTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(Tenant.objects.get(pk=TENANT_ID).group_id, self.group.pk)
 
+    def test_cannot_change_the_whatsapp_limit_roomio_pays_for(self):
+        url = reverse("admin_panel:admin-tenant-detail", kwargs={"tenant_id": TENANT_ID})
+        response = self.put(url, data={"whatsapp_daily_limit": 1000}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIsNone(Tenant.objects.get(pk=TENANT_ID).whatsapp_daily_limit)
+
     def test_can_reset_the_password_of_a_peer_chain_admin(self):
         peer = User.objects.create(email="peer@chain.com", tenant_group=self.group, is_superuser=True)
         url = reverse("admin_panel:admin-user-change-password", kwargs={"user_id": peer.pk})

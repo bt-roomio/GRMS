@@ -1,38 +1,37 @@
 from datetime import timedelta
 from unittest.mock import MagicMock
 
+from django.core.cache import caches
 from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
-from alarms.channels.base import ChannelNotConfigured, DeliveryError
+from alarms.channels.base import ChannelNotConfigured, DeliveryError, QuotaExceeded
 from alarms.channels.whatsapp import MAX_PARAM_LENGTH, WhatsAppChannel, clean
 from alarms.models import Alarm
 from alarms.tests.base import DEVICE_ID, TENANT_ID, AlarmTestCase
-from alarms.whatsapp.exceptions import WhatsAppAPIError, WhatsAppSenderRejected, WhatsAppUnavailable
+from alarms.whatsapp import quota
+from alarms.whatsapp.exceptions import (
+    WhatsAppAPIError,
+    WhatsAppNotConfigured,
+    WhatsAppSenderRejected,
+    WhatsAppUnavailable,
+)
 from alarms.whatsapp.phone import mask_phone, normalize_phone
-from core.utils.secrets import encrypt
 from main.models import Tenant
 
 PHONE = "998901234567"
-PHONE_NUMBER_ID = "1295729336966479"
 
 
 def block(**overrides) -> dict:
-    """A configured channel block, the token encrypted as the settings API stores it."""
-    return {
-        "enabled": True,
-        "recipients": [PHONE],
-        "phone_number_id": PHONE_NUMBER_ID,
-        "access_token": encrypt("EAAhotel"),
-        "last_error": None,
-        **overrides,
-    }
+    return {"enabled": True, "recipients": [PHONE], "last_error": None, **overrides}
 
 
-@override_settings(WA_ALARM_TEMPLATE="alarm_summary", WA_TEMPLATE_LANGUAGE="ru")
+@override_settings(WA_ALARM_TEMPLATE="alarm_summary", WA_TEMPLATE_LANGUAGE="ru", WA_DAILY_LIMIT=5)
 class WhatsAppChannelTest(AlarmTestCase):
     def setUp(self):
         self.tenant = Tenant.objects.get(pk=TENANT_ID)
+        # The quota counter lives in Redis and outlives a test case.
+        caches["default"].delete(quota.counter_key(self.tenant))
         self.client_factory = MagicMock()
         self.client_mock = self.client_factory.return_value
         # The channel uses the client as a context manager.
@@ -87,11 +86,46 @@ class WhatsAppChannelTest(AlarmTestCase):
         self.assertEqual((raised, cleared), ("1", "0"))
         self.assertIn("Device DHT11 is offline", headline)
 
-    def test_the_hotels_credentials_are_decrypted_and_the_session_closed(self):
+    def test_the_installation_sender_is_used_and_the_session_closed(self):
         self.send()
 
-        self.client_factory.assert_called_once_with(token="EAAhotel", phone_number_id=PHONE_NUMBER_ID)
+        # No per-hotel credentials: the client takes roomio's from settings.
+        self.client_factory.assert_called_once_with()
         self.client_mock.__exit__.assert_called_once()
+
+    def test_every_message_counts_against_the_daily_limit(self):
+        self.send(config=block(recipients=[PHONE, "998907654321"]))
+
+        self.assertEqual(quota.sent_today(self.tenant), 2)
+
+    def test_past_the_limit_nothing_is_sent(self):
+        Tenant.objects.filter(pk=TENANT_ID).update(whatsapp_daily_limit=1)
+        self.tenant.refresh_from_db()
+        alarm = self.make_alarm()
+        self.send(raised=[alarm])
+
+        with self.assertRaises(QuotaExceeded):
+            self.send(raised=[alarm])
+
+        self.assertEqual(self.client_mock.send_template.call_count, 1)
+        self.assertEqual(quota.sent_today(self.tenant), 1)
+
+    def test_a_zero_limit_turns_whatsapp_off_for_the_tenant(self):
+        Tenant.objects.filter(pk=TENANT_ID).update(whatsapp_daily_limit=0)
+        self.tenant.refresh_from_db()
+
+        with self.assertRaises(QuotaExceeded):
+            self.send()
+
+        self.client_mock.send_template.assert_not_called()
+
+    def test_a_failed_message_is_given_back(self):
+        self.client_mock.send_template.side_effect = WhatsAppUnavailable("timed out")
+
+        with self.assertRaises(DeliveryError):
+            self.send()
+
+        self.assertEqual(quota.sent_today(self.tenant), 0)
 
     def test_the_headline_is_the_most_severe_new_alarm(self):
         minor = self.make_alarm(severity="MINOR", message="minor one", minutes_ago=20)
@@ -145,33 +179,21 @@ class WhatsAppChannelTest(AlarmTestCase):
         self.assertFalse(raised.exception.is_permanent)
         self.assertFalse(raised.exception.stop_channel)
 
-    def test_a_refused_token_stops_the_channel_for_this_tenant_only(self):
+    def test_a_refused_sender_is_an_installation_problem(self):
         self.client_mock.send_template.side_effect = WhatsAppSenderRejected("token expired")
 
-        with self.assertRaises(DeliveryError) as raised:
+        # Shared sender: every hotel would get the same answer, so the
+        # dispatcher skips WhatsApp for the rest of the tick.
+        with self.assertRaises(ChannelNotConfigured):
             self.send()
+        self.assertEqual(quota.sent_today(self.tenant), 0)
 
-        # Not ChannelNotConfigured: the other hotels keep their WhatsApp.
-        self.assertNotIsInstance(raised.exception, ChannelNotConfigured)
-        self.assertTrue(raised.exception.is_permanent)
-        self.assertTrue(raised.exception.stop_channel)
+    def test_without_the_installation_sender_nothing_is_sent(self):
+        self.client_factory.side_effect = WhatsAppNotConfigured("not set")
 
-    def test_without_own_credentials_nothing_is_sent(self):
-        # No shared number to fall back to: a hotel never sends at roomio's expense.
-        alarm = self.make_alarm()
-        for config in (block(access_token=""), block(phone_number_id=""), block(phone_number_id="", access_token="")):
-            with self.assertRaises(DeliveryError) as raised:
-                self.send(config=config, raised=[alarm])
-            self.assertTrue(raised.exception.is_permanent)
-            self.assertTrue(raised.exception.stop_channel)
-        self.client_factory.assert_not_called()
-
-    def test_an_undecryptable_token_asks_to_enter_it_again(self):
-        with self.assertRaises(DeliveryError) as raised:
-            self.send(config=block(access_token="garbage"))
-
-        self.assertTrue(raised.exception.is_permanent)
-        self.assertIn("enter it again", raised.exception.description)
+        with self.assertRaises(ChannelNotConfigured):
+            self.send()
+        self.assertEqual(quota.sent_today(self.tenant), 0)
 
 
 class HelpersTest(SimpleTestCase):
@@ -179,8 +201,9 @@ class HelpersTest(SimpleTestCase):
         self.assertEqual(len(clean("x" * 1000)), MAX_PARAM_LENGTH)
         self.assertEqual(clean("  \n "), "—")
 
-    def test_sender_rejection_cannot_disable_the_channel_for_everyone(self):
-        self.assertFalse(issubclass(WhatsAppSenderRejected, ChannelNotConfigured))
+    def test_sender_problems_disable_the_channel_for_everyone(self):
+        self.assertTrue(issubclass(WhatsAppSenderRejected, ChannelNotConfigured))
+        self.assertTrue(issubclass(WhatsAppNotConfigured, ChannelNotConfigured))
 
     def test_normalize_phone(self):
         self.assertEqual(normalize_phone("+998 90 123-45-67"), "998901234567")

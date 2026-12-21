@@ -154,6 +154,9 @@ class AlarmNotification(BaseModel):
     channel = models.CharField(max_length=32)  # NotificationChannel.name
     raised_at = models.DateTimeField()
     cleared_at = models.DateTimeField(null=True, blank=True)
+    # Handled without a message: the tenant's daily WhatsApp limit was reached.
+    # A skipped raise never gets a clear either.
+    skipped = models.BooleanField(default=False)
 
     # TYPING
     alarm_id: UUID

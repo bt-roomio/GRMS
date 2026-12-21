@@ -173,10 +173,11 @@ moved into a table.
 Computed properties: `status` and `duration_ms` (`(clear_ts or end_ts) - start_ts`).
 
 What the notification channels have already reported about it is stored not in the alarm itself but in
-`AlarmNotification` (`alarms_alarm_notification`): `alarm`, `channel`, `raised_at`, `cleared_at`, unique on
-`(alarm, channel)`. `channel` holds the delivery **target** key: `telegram`, `email` or
-`whatsapp:<number>` — WhatsApp has a row per recipient. In the alarm API this is the
-`notifications` list.
+`AlarmNotification` (`alarms_alarm_notification`): `alarm`, `channel`, `raised_at`, `cleared_at`, `skipped`,
+unique on `(alarm, channel)`. `channel` holds the delivery **target** key: `telegram`, `email` or
+`whatsapp:<number>` — WhatsApp has a row per recipient. `skipped = true` means the alarm was handled
+without a message because the tenant's daily WhatsApp limit was reached (see 10.7). In the alarm API this
+is the `notifications` list.
 
 Indexes: `(tenant, cleared, -start_ts)`, `(originator, -start_ts)`, `(alarm_type, -start_ts)`,
 `(severity, -start_ts)`, GIN on `propagate_entity_ids`.
@@ -1847,7 +1848,7 @@ unacknowledged. `by_*` are sorted by descending count.
   "min_severity": "MINOR",
   "channels": {
     "telegram": {"enabled": true, "chat_id": "-1002345678901", "last_error": null},
-    "whatsapp": {"enabled": true, "recipients": ["998901234567"], "phone_number_id": "", "has_access_token": false, "last_error": null},
+    "whatsapp": {"enabled": true, "recipients": ["998901234567"], "last_error": null, "daily_limit": 50, "sent_today": 3},
     "email": {"enabled": true, "recipients": ["ops@hotel.uz", "engineer@hotel.uz"], "last_error": null}
   }
 }
@@ -1868,9 +1869,8 @@ blocks are merged by key, and neighbouring channels and fields are left untouche
 | `channels.<channel>.last_error` | string, read-only | `null` | The channel's last permanent error. Reset by any `PUT` that touches this channel's block |
 | `channels.telegram.chat_id` | string up to 64 | `""` | Chat or group id |
 | `channels.whatsapp.recipients` | list of phone numbers, up to 20 | `[]` | Numbers in international format. Stored as E.164 digits without `+` (`998901234567`); spaces, dashes and parentheses are removed, and so are duplicates |
-| `channels.whatsapp.phone_number_id` | digits | `""` | The Phone number ID of the hotel's number (not the number itself). Required for `enabled: true` |
-| `channels.whatsapp.access_token` | string, write-only | — | The hotel's permanent System User token. Required for `enabled: true`. Stored encrypted, not returned in responses; `""` deletes it |
-| `channels.whatsapp.has_access_token` | bool, read-only | `false` | Whether a token is set |
+| `channels.whatsapp.daily_limit` | int, read-only | `WA_DAILY_LIMIT` | Messages the hotel may send per day; set by a roomio superadmin (`whatsapp_daily_limit` of the tenant) |
+| `channels.whatsapp.sent_today` | int, read-only | `0` | Messages sent today, in the hotel's time zone |
 | `channels.email.recipients` | list of emails, up to 20 | `[]` | Recipients. Lower-cased, duplicates removed |
 
 The response always contains every channel the server knows about (`alarms/channels/registry.py`), with
@@ -2077,7 +2077,10 @@ Telegram and email have one target (key `telegram` / `email`), WhatsApp has a ta
    is retried — recipients who already got the message do not get it again.
 6. Permanent errors of a channel's targets are collected together and written to the channel's `last_error`.
    `last_error` is re-read from the database under a lock before writing, so settings
-   saved during the tick (a new token) are not overwritten.
+   saved during the tick (new recipients) are not overwritten.
+8. A target over the tenant's message budget (`QuotaExceeded`, WhatsApp's daily limit) gets its rows
+   written with `skipped = true` instead of being sent (`skipped` in the stats). Those alarms are never
+   sent on that target: neither the raise nor, later, the clear.
 7. A pass is limited by `TIME_BUDGET_SEC` = 240 s (the Celery soft limit is 300 s). Having used up the budget,
    the dispatcher stops **between** targets (`out_of_time` in the stats), and the rest goes out on the
    next tick. Otherwise Celery could interrupt the task between sending and writing the row, and the
@@ -2184,43 +2187,51 @@ Turning email on for the first time sends all active alarms older than the delay
 The third channel, built the same way: the same `notify_delay_sec` and `min_severity`, the same grouping,
 its own limit of 10 sends per minute per tenant.
 
-**There is no shared number.** Each hotel sends from its own WhatsApp Business number and pays
-Meta itself: Meta bills the account the message was sent from. A hotel cannot send at roomio's
-expense — the code has no installation number to fall back to.
+**One sender for the whole installation.** Like the Telegram bot, every message goes out from roomio's
+own WhatsApp Business number (`WA_PHONE_NUMBER_ID`, `WA_ACCESS_TOKEN`), and Meta bills roomio. A hotel
+only lists who receives. Both variables empty means WhatsApp is off on the installation: the channel
+cannot be enabled (`400` in `channels.whatsapp.enabled`), and the dispatcher skips it.
+
+#### Setting up roomio's number (once)
+
+1. In Meta Business Manager: a WhatsApp Business Account with a registered number and a payment method.
+2. A **permanent** System User token (Business Settings → System users, Admin role, access to the app and
+   the WABA, the `whatsapp_business_messaging` and `whatsapp_business_management` permissions, expiry
+   Never). The temporary 24-hour token from API Setup is not suitable for production.
+3. The template from below approved **with the same name, language and text** as `WA_ALARM_TEMPLATE` /
+   `WA_TEMPLATE_LANGUAGE`.
+4. `WA_PHONE_NUMBER_ID` — the **ID** from WhatsApp Manager → API Setup, not the phone number (with the
+   number the Graph API responds with `100` "Object with ID … does not exist"); `WA_ACCESS_TOKEN` — the token.
+
+Meta's own limits apply to the number as a whole, across all hotels: a new number may start
+conversations with 250 unique recipients per 24 hours, raised step by step (1K, 10K, 100K) while its
+quality rating stays good. Blocks and complaints from one hotel's recipients lower the rating of the
+number for everyone, so hotels should list only staff who agreed to receive these messages.
 
 #### Connecting a hotel
-
-1. The hotel creates a WhatsApp Business Account in Meta Business Manager, adds and registers
-   a number, and sets a payment method.
-2. It issues a **permanent** System User token (Business Settings → System users, Admin role,
-   access to the app and the WABA, the `whatsapp_business_messaging` and
-   `whatsapp_business_management` permissions, expiry Never). The temporary 24-hour token from API Setup is
-   not suitable for production.
-3. It gets a template approved **with the same name, language and text** as
-   `WA_ALARM_TEMPLATE` / `WA_TEMPLATE_LANGUAGE` (see below). Templates belong to the account.
-4. It enters the number, the token and the recipients in the panel:
 
 ```http
 PUT /api/v1/main/notification-settings/
 Content-Type: application/json
 
-{"channels": {"whatsapp": {
-  "enabled": true,
-  "phone_number_id": "1295729336966479",
-  "access_token": "EAA...",
-  "recipients": ["+998 90 123-45-67"]
-}}}
+{"channels": {"whatsapp": {"enabled": true, "recipients": ["+998 90 123-45-67"]}}}
 ```
 
-- `phone_number_id` is the **ID** from WhatsApp Manager → API Setup, not the phone number. With the number
-  instead of the ID, the Graph API responds with `100` "Object with ID … does not exist".
-- The channel cannot be enabled (`enabled: true`) without a `phone_number_id` and a token: `400` with an error in
-  `channels.whatsapp.enabled`. The check takes what is already saved into account, so the fields can be
-  sent in separate requests. Deleting the token (`""`) of an enabled channel is not allowed either.
-- The token is encrypted with Fernet (`core/utils/secrets.py`) using the `SECRETS_ENCRYPTION_KEY` key, or, if it
-  is empty, a key derived from `DJANGO_SECRET_KEY`. The API response does not contain the token, only
-  `has_access_token`. Changing the key makes saved tokens unreadable: the channel writes "enter it again"
-  to `last_error`, and the token has to be entered again.
+#### Daily limit
+
+Every message (one summary to one number) counts against the hotel's budget for the day in its time zone
+(`general_settings.timezone`): `Tenant.whatsapp_daily_limit`, or `WA_DAILY_LIMIT` (default `50`) when it
+is `null`; `0` turns WhatsApp off for the hotel. Only a roomio superadmin changes it
+(`PUT /api/v1/admin/tenant/<id>/` with `whatsapp_daily_limit`); a chain admin gets `400`. The hotel sees
+`daily_limit` and `sent_today` in its notification settings.
+
+Past the limit the alarms are **skipped**, not deferred: their `AlarmNotification` rows are written with
+`skipped = true`, and they never come on WhatsApp, neither the raise nor the clear, even after the budget
+renews. Telegram and email are not affected. A message that failed (timeout, `5xx`) is given back to the
+budget.
+
+The counter is kept in Redis (`alarms:wa-quota:<tenant>:<date>`), like the per-minute limiter. If Redis is
+unavailable, messages go out uncounted rather than alarms being silenced.
 
 #### The message
 
@@ -2247,25 +2258,19 @@ in the approved template differs, Meta rejects every send (error `132000`).
 
 #### Errors
 
-All errors concern a single hotel: the other tenants keep sending.
-
 | Situation | Reaction |
 |---|---|
-| No `phone_number_id` or token (data written bypassing the API) | Nothing is sent, the error goes to `channels.whatsapp.last_error` |
-| The token cannot be decrypted (the key was changed) | The same, with the text "enter it again" |
-| Token expired or revoked (`190`, `401`), missing permissions, wrong `phone_number_id` (`100`/33), template missing or paused (`132xxx`) | The error goes to `last_error`, the hotel's other numbers are not tried in this tick, alarms are not marked, attempted every minute |
+| `WA_PHONE_NUMBER_ID` or `WA_ACCESS_TOKEN` empty | WhatsApp is skipped for every hotel (an info line in the log) |
+| Token expired or revoked (`190`, `401`), missing permissions, wrong `WA_PHONE_NUMBER_ID` (`100`/33), template missing or paused (`132xxx`) | An installation problem: an error in the log, WhatsApp is skipped for every hotel for the rest of the tick, alarms are not marked, attempted every minute. Nothing goes to the hotels' `last_error` — they cannot fix it |
+| The hotel's daily limit is reached | The alarms are marked `skipped` (see above), a warning in the log |
 | The recipient's number is not on WhatsApp (`131026`) or not on the test number's allow list (`131030`) | A permanent error for that number: the text with the number is written to `last_error`, and that number is retried every minute until it is fixed or removed |
 | Some numbers got the message, some did not | Each number is a separate target: rows are written immediately for those reached, the rest are retried individually on the next tick. Permanent number errors are written to `last_error` together, temporary ones stay only in the log |
 | Rate limit (`130429`, `131056`), `5xx`, network error, timeout (`WA_TIMEOUT`) | A warning in the log, retried on the next tick |
 
 A `200` response from the Graph API only means that Meta accepted the message. Delivery statuses
-(`delivered`, `read`, `failed`) arrive at the webhook **of the hotel's app**. Our
-`/api/v1/services/messengers/` receives them only if the hotel sets it in the webhook settings of
-its app; for now they are only logged — without full numbers (`***4567`) and without the
-text of incoming messages.
-
-To test without waiting for an alarm — `./manage.py playground <number> [--alarm] [--tenant <uuid>]`:
-it sends `hello_world` (or a summary of fake alarms) from the tenant's number.
+(`delivered`, `read`, `failed`) arrive at the webhook of roomio's Meta app, set to
+`/api/v1/services/messengers/`; for now they are only logged — without full numbers (`***4567`) and
+without the text of incoming messages.
 
 ---
 
@@ -2285,9 +2290,10 @@ Set in `deploy/.env` (template — `deploy/env.example`), read when a process st
 | `TELEGRAM_TIMEOUT` | `10` | HTTP request timeout to Telegram, seconds | `celery-low` |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | see `env.example` | The project's SMTP; alarm emails go out through it too | `celery-low`, `backend` |
 | `EMAIL_TIMEOUT` | `30` | SMTP connection timeout, seconds | `celery-low`, `backend` |
-| `WA_ALARM_TEMPLATE`, `WA_TEMPLATE_LANGUAGE` | `alarm_summary`, `en` | Name and language of the alarm template; such a template must be approved in every hotel's account. The sender's number and token are not here but in the tenant settings | `celery-low` |
+| `WA_PHONE_NUMBER_ID`, `WA_ACCESS_TOKEN` | `""` | roomio's sender: phone number ID and permanent System User token. Empty means WhatsApp is off | `celery-low`, `backend` |
+| `WA_ALARM_TEMPLATE`, `WA_TEMPLATE_LANGUAGE` | `alarm_summary`, `en` | Name and language of the alarm template approved in roomio's account | `celery-low` |
+| `WA_DAILY_LIMIT` | `50` | Messages per hotel per day, unless the tenant's `whatsapp_daily_limit` says otherwise | `celery-low`, `backend` |
 | `WA_GRAPH_VERSION`, `WA_TIMEOUT` | `v21.0`, `10` | Graph API version and request timeout, seconds | `celery-low` |
-| `SECRETS_ENCRYPTION_KEY` | `""` (derived from `DJANGO_SECRET_KEY`) | Fernet key for the secrets tenants enter in the panel (the hotel's WhatsApp token). If it changes, the tokens have to be entered again | `celery-low`, `backend` |
 | `WA_VERIFY_TOKEN`, `WA_APP_SECRET` | `""` | The `/api/v1/services/messengers/` webhook: verification string and signature secret. Empty values mean the webhook responds with `403` | `backend` |
 
 ```bash

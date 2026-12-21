@@ -1,8 +1,8 @@
-from alarms.channels.base import DeliveryError
+from alarms.channels.base import ChannelNotConfigured, DeliveryError
 
 # Graph API error codes, https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes
 # The sender itself is refused: token, permissions, the template. Every
-# recipient would get the same answer.
+# recipient of every hotel would get the same answer.
 SENDER_ERROR_CODES = frozenset(
     {
         0,  # AuthException
@@ -31,14 +31,16 @@ class WhatsAppError(Exception):
     """Base class for every failure talking to the WhatsApp Cloud API."""
 
 
-class WhatsAppSenderRejected(WhatsAppError):
-    """
-    Credentials missing, or Meta refused the sender itself — expired token,
-    missing permission, unknown phone number id, template not approved.
+class WhatsAppNotConfigured(WhatsAppError, ChannelNotConfigured):
+    """WA_PHONE_NUMBER_ID or WA_ACCESS_TOKEN missing: WhatsApp is off on this installation."""
 
-    Deliberately not a ``ChannelNotConfigured``: the sender is always one
-    hotel's own number, and if this ever escaped ``WhatsAppChannel`` the
-    dispatcher would switch WhatsApp off for every other hotel too.
+
+class WhatsAppSenderRejected(WhatsAppError, ChannelNotConfigured):
+    """
+    Meta refused roomio's sender itself — expired token, missing permission,
+    unknown phone number id, template not approved. The sender is shared, so
+    every hotel would hit the same wall: the dispatcher skips WhatsApp for the
+    rest of the tick.
     """
 
 

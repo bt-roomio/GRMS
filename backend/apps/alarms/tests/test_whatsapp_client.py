@@ -4,7 +4,12 @@ import requests
 from django.test import SimpleTestCase, override_settings
 
 from alarms.whatsapp.client import WhatsAppClient
-from alarms.whatsapp.exceptions import WhatsAppAPIError, WhatsAppSenderRejected, WhatsAppUnavailable
+from alarms.whatsapp.exceptions import (
+    WhatsAppAPIError,
+    WhatsAppNotConfigured,
+    WhatsAppSenderRejected,
+    WhatsAppUnavailable,
+)
 
 TOKEN = "EAAtest-token"
 PHONE_NUMBER_ID = "123456789"
@@ -40,8 +45,19 @@ class WhatsAppClientTest(SimpleTestCase):
 
     def test_missing_credentials_fail_early(self):
         for token, phone_number_id in (("", PHONE_NUMBER_ID), (TOKEN, "")):
-            with self.assertRaises(WhatsAppSenderRejected):
+            with self.assertRaises(WhatsAppNotConfigured):
                 WhatsAppClient(token=token, phone_number_id=phone_number_id)
+
+    @override_settings(WA_ACCESS_TOKEN=TOKEN, WA_PHONE_NUMBER_ID=PHONE_NUMBER_ID)
+    def test_the_installation_sender_is_the_default(self):
+        client = WhatsAppClient()
+        self.assertEqual(client.phone_number_id, PHONE_NUMBER_ID)
+        self.assertEqual(client.session.headers["Authorization"], f"Bearer {TOKEN}")
+
+    @override_settings(WA_ACCESS_TOKEN="", WA_PHONE_NUMBER_ID="")
+    def test_without_the_installation_sender_whatsapp_is_off(self):
+        with self.assertRaises(WhatsAppNotConfigured):
+            WhatsAppClient()
 
     def test_token_goes_in_the_header_not_the_url(self):
         client = WhatsAppClient(token=TOKEN, phone_number_id=PHONE_NUMBER_ID)

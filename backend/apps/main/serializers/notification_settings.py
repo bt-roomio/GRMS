@@ -1,5 +1,8 @@
+from django.conf import settings
+
 from rest_framework import serializers
 
+from alarms.channels.registry import CHANNELS
 from alarms.constants import AlarmSeverity
 from alarms.notifications.settings import (
     CHANNELS_KEY,
@@ -9,8 +12,10 @@ from alarms.notifications.settings import (
     notification_settings,
     stored_settings,
 )
+from alarms.whatsapp import quota
 from alarms.whatsapp.phone import normalize_phone
-from core.utils.secrets import encrypt
+
+CHANNEL_DEFAULTS = {channel.name: channel.defaults for channel in CHANNELS}
 
 
 class ChannelSettingsSerializer(serializers.Serializer):
@@ -43,18 +48,18 @@ class WhatsAppSettingsSerializer(ChannelSettingsSerializer):
     # Phone numbers in international format; stored as E.164 digits without
     # "+", which is what the Cloud API expects in "to".
     recipients = serializers.ListField(child=serializers.CharField(max_length=32), max_length=20, required=False)
-    # The hotel's own sender — required: there is no shared number to fall back to.
-    phone_number_id = serializers.RegexField(r"^\d{5,32}$", required=False, allow_blank=True)
-    # Stored encrypted and never returned; an empty string removes it.
-    access_token = serializers.CharField(max_length=1024, required=False, allow_blank=True, write_only=True)
-    has_access_token = serializers.BooleanField(read_only=True)
+    # Messages go out from roomio's number: the hotel sees its budget, set by a
+    # superadmin (Tenant.whatsapp_daily_limit), and what it used today.
+    daily_limit = serializers.IntegerField(read_only=True)
+    sent_today = serializers.IntegerField(read_only=True)
 
     class Meta:
         ref_name = "WhatsAppNotificationSettings"
 
-    def validate_access_token(self, value):
-        value = value.strip()
-        return encrypt(value) if value else ""
+    def validate_enabled(self, value):
+        if value and not (settings.WA_PHONE_NUMBER_ID and settings.WA_ACCESS_TOKEN):
+            raise serializers.ValidationError("WhatsApp is not available on this installation")
+        return value
 
     def validate_recipients(self, value):
         numbers = []
@@ -95,19 +100,6 @@ class NotificationSettingsSerializer(serializers.Serializer):
     class Meta:
         ref_name = "NotificationSettings"
 
-    def validate(self, attrs):
-        whatsapp = (attrs.get(CHANNELS_KEY) or {}).get("whatsapp")
-        if whatsapp is not None and self.instance is not None:
-            # Checked against the merged block: the credentials may have been
-            # saved by an earlier PUT.
-            stored = channel_blocks(stored_settings(self.instance)).get("whatsapp") or {}
-            block = {**stored, **whatsapp}
-            if block.get("enabled") and not (block.get("phone_number_id") and block.get("access_token")):
-                raise serializers.ValidationError(
-                    {CHANNELS_KEY: {"whatsapp": {"enabled": ["phone_number_id and access_token are required"]}}}
-                )
-        return attrs
-
     def update(self, instance, validated_data):
         updated_by = validated_data.pop("updated_by", None)
         channels_data = validated_data.pop(CHANNELS_KEY, None) or {}
@@ -117,7 +109,13 @@ class NotificationSettingsSerializer(serializers.Serializer):
 
         stored_channels = channel_blocks(stored)
         for name, changes in channels_data.items():
-            block = {**(stored_channels.get(name) or {}), **changes}
+            # Keys the channel no longer has (the per-hotel WhatsApp token of
+            # old) are dropped on the first edit.
+            block = {
+                key: value
+                for key, value in {**(stored_channels.get(name) or {}), **changes}.items()
+                if key in CHANNEL_DEFAULTS[name]
+            }
             # Any edit of a channel deserves a clean slate: the old "chat not
             # found" must not keep haunting the settings screen. If it is still
             # wrong, the next tick writes it back.
@@ -138,7 +136,6 @@ class NotificationSettingsSerializer(serializers.Serializer):
         data = notification_settings(instance)
         whatsapp = data[CHANNELS_KEY].get("whatsapp")
         if whatsapp is not None:
-            # Not even the ciphertext leaves the server; the screen only needs
-            # to know whether one is set.
-            whatsapp["has_access_token"] = bool(whatsapp.pop("access_token", ""))
+            whatsapp["daily_limit"] = quota.daily_limit(instance)
+            whatsapp["sent_today"] = quota.sent_today(instance)
         return {"tenant_id": instance.id, **data}

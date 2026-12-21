@@ -1185,7 +1185,7 @@ GET /api/v1/main/notification-settings/
   "min_severity": "MINOR",
   "channels": {
     "telegram": {"enabled": true, "chat_id": "-1002345678901", "last_error": null},
-    "whatsapp": {"enabled": true, "recipients": ["998901234567"], "phone_number_id": "", "has_access_token": false, "last_error": null},
+    "whatsapp": {"enabled": true, "recipients": ["998901234567"], "last_error": null, "daily_limit": 50, "sent_today": 3},
     "email": {"enabled": true, "recipients": ["ops@hotel.uz", "engineer@hotel.uz"], "last_error": null}
   }
 }
@@ -1209,9 +1209,8 @@ Content-Type: application/json
 | `channels.telegram.chat_id`   | Текст, до 64 символов |           | «Id чата или группы». У групп отрицательный, у супергрупп начинается с `-100`          |
 | `channels.whatsapp.enabled`   | Переключатель         |           | «Присылать аварии в WhatsApp»                                                          |
 | `channels.whatsapp.recipients`| Список телефонов (теги)| до 20    | «Номера техменеджеров». Ввод с `+`, пробелами и дефисами; сервер хранит только цифры (`998901234567`) и убирает дубли |
-| `channels.whatsapp.phone_number_id` | Текст, только цифры |     | «Phone number ID». Обязателен, чтобы включить канал. Подсказка: ID из WhatsApp Manager → API Setup, а не сам номер |
-| `channels.whatsapp.access_token` | Пароль, только запись |      | «Постоянный токен». Обязателен, чтобы включить канал. Не приходит в ответе; отправлять только если пользователь ввёл новый. Кнопка «Удалить» шлёт `""` (у включённого канала — `400`) |
-| `channels.whatsapp.has_access_token` | Только чтение     |           | Показывать «Токен сохранён ••••» вместо пустого поля                                  |
+| `channels.whatsapp.daily_limit` | Только чтение     |           | Сколько сообщений в сутки доступно отелю. Меняет только суперадмин roomio             |
+| `channels.whatsapp.sent_today` | Только чтение      |           | Сколько уже отправлено сегодня (по часовому поясу отеля). Показывать как «12 из 50 сегодня» |
 | `channels.email.enabled`      | Переключатель         |           | «Присылать аварии на почту»                                                            |
 | `channels.email.recipients`   | Список email (теги)   | до 20     | «Получатели». Сервер приводит адреса к нижнему регистру и убирает дубли                |
 | `channels.<канал>.last_error` | Только чтение         |           | Текст последней постоянной ошибки канала                                               |
@@ -1230,10 +1229,14 @@ Content-Type: application/json
 - Неверный адрес даёт `400` с ошибкой по индексу элемента:
   `{"channels": {"email": {"recipients": {"1": ["Enter a valid email address."]}}}}`. Неверный
   телефон в WhatsApp даёт `400` со списком: `{"channels": {"whatsapp": {"recipients": ["'12345' is not a phone number in international format"]}}}`.
-- WhatsApp отправляется **только с номера отеля**, общего номера roomio нет, Meta выставляет
-  счёт отелю. Переключатель без `phone_number_id` и токена даёт `400`
-  `{"channels": {"whatsapp": {"enabled": ["phone_number_id and access_token are required"]}}}` —
-  лучше сразу блокировать его, пока поля пустые и `has_access_token` = `false`.
+- WhatsApp отправляется **с общего номера roomio**, отель указывает только получателей. Если на
+  сервере номер не настроен, переключатель даёт `400`
+  `{"channels": {"whatsapp": {"enabled": ["WhatsApp is not available on this installation"]}}}`.
+- У отеля суточный лимит сообщений (`daily_limit`, одно сообщение = одна сводка одному номеру).
+  Сверх лимита аварии в WhatsApp **не приходят вовсе**, даже на следующий день; Telegram и почта
+  работают как обычно. Когда `sent_today >= daily_limit`, стоит показать предупреждение
+  «Лимит WhatsApp на сегодня исчерпан, новые аварии придут только в Telegram и на почту».
+  В журнале у таких аварий в `notifications` будет строка `whatsapp:<номер>` с `skipped: true`.
 - В WhatsApp приходит короткая сводка (сколько новых и снятых плюс самая серьёзная авария), а не
   полный список, как в Telegram и почте. Каждое сообщение платное, поэтому стоит подсказать в
   интерфейсе, что номера лучше не дублировать с другими каналами без нужды.
@@ -1304,6 +1307,8 @@ export interface AlarmNotification {
   channel: "telegram" | "email" | `whatsapp:${string}` | string;
   raised_at: string;
   cleared_at: string | null;
+  /** Not sent: the tenant's daily WhatsApp limit was reached. Show as "skipped (limit)", not as sent. */
+  skipped: boolean;
 }
 
 export interface Alarm {
@@ -1328,7 +1333,7 @@ export interface Alarm {
   assignee: UserRef | null;
   assign_ts: string | null;
   propagate_entity_ids: string[];
-  /** Каналы, которые уже сообщили об аварии; канала нет в списке — не сообщал. */
+  /** Каналы, которые уже сообщили об аварии (или пропустили её — `skipped`); канала нет в списке — не сообщал. */
   notifications: AlarmNotification[];
   /** Unix-время в миллисекундах, в отличие от остальных дат. */
   created_at: number;
@@ -1618,10 +1623,10 @@ export interface TelegramChannelSettings extends ChannelSettings {
 export interface WhatsAppChannelSettings extends ChannelSettings {
   /** E.164 digits without "+", e.g. "998901234567". */
   recipients: string[];
-  /** The hotel's own sender, required to enable the channel. */
-  phone_number_id: string;
-  /** Read only. The token itself is write-only (`access_token` in PUT). */
-  has_access_token: boolean;
+  /** Read only. Messages per day the hotel may send from roomio's number. */
+  daily_limit: number;
+  /** Read only. Messages sent today, in the hotel's time zone. */
+  sent_today: number;
 }
 
 export interface EmailChannelSettings extends ChannelSettings {

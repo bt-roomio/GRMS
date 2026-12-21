@@ -11,7 +11,7 @@ STATUS_CHOICES = ("ACTIVE", "CLEARED", "UNACK", "ACK", *AlarmStatus.values)
 class AlarmNotificationSerializer(serializers.ModelSerializer):
     class Meta:
         model = AlarmNotification
-        fields = ("channel", "raised_at", "cleared_at")
+        fields = ("channel", "raised_at", "cleared_at", "skipped")
         read_only_fields = fields
 
 

@@ -52,7 +52,10 @@ def notification_settings(tenant) -> dict[str, Any]:
     channels = {}
     for channel in CHANNELS:
         block = stored_channels.get(channel.name)
-        channels[channel.name] = {**channel.defaults, **(block if isinstance(block, dict) else {})}
+        block = block if isinstance(block, dict) else {}
+        # Only the channel's own keys: a block may still hold fields a channel
+        # no longer has (the per-hotel WhatsApp sender of old).
+        channels[channel.name] = {**channel.defaults, **{k: v for k, v in block.items() if k in channel.defaults}}
 
     return {**DEFAULTS, **{key: value for key, value in stored.items() if key in DEFAULTS}, CHANNELS_KEY: channels}
 

@@ -42,6 +42,10 @@ class Tenant(UpdateByModel, BaseModel):
     state = models.CharField(max_length=255, null=True, blank=True)
     postal_code = models.CharField(max_length=255, null=True, blank=True)
     additional_info = models.JSONField(null=True, blank=True)
+    # WhatsApp alarm messages per day from roomio's number; null means
+    # settings.WA_DAILY_LIMIT, 0 turns WhatsApp off. Superadmin-only: a hotel
+    # must not raise what roomio pays for.
+    whatsapp_daily_limit = models.PositiveIntegerField(null=True, blank=True)
 
     objects: ClassVar[TenantQuerySet] = cast(TenantQuerySet, TenantQuerySet.as_manager())
 

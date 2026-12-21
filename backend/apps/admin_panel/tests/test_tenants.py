@@ -101,6 +101,19 @@ class AdminTenantDetailTest(BaseTestCase):
         self.assertEqual(response.data["email"], "updated@hotel.com")
         self.assertEqual(response.data["city"], "Tashkent")
 
+    def test_update_whatsapp_daily_limit(self):
+        url = reverse("admin_panel:admin-tenant-detail", kwargs={"tenant_id": TENANT_2_ID})
+
+        response = self.put(url, {"whatsapp_daily_limit": 200}, format="json")
+        assert response.data is not None
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["whatsapp_daily_limit"], 200)
+
+        # null goes back to WA_DAILY_LIMIT.
+        response = self.put(url, {"whatsapp_daily_limit": None}, format="json")
+        assert response.data is not None
+        self.assertIsNone(response.data["whatsapp_daily_limit"])
+
     def test_update_not_found(self):
         response = self.put(
             reverse("admin_panel:admin-tenant-detail", kwargs={"tenant_id": NON_EXISTENT_ID}),

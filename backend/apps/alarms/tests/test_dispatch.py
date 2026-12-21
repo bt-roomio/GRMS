@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.core.cache import caches
 from django.utils import timezone
 
-from alarms.channels.base import ChannelNotConfigured, DeliveryError
+from alarms.channels.base import ChannelNotConfigured, DeliveryError, QuotaExceeded
 from alarms.channels.email import EmailChannel
 from alarms.channels.telegram import TelegramChannel, build_message
 from alarms.channels.whatsapp import WhatsAppChannel
@@ -381,14 +381,75 @@ class PerRecipientTest(DispatcherTestCase):
 
         class SettingsChangedMidTick(FakeWhatsAppChannel):
             def send(inner, tenant, config, raised, cleared):
-                # A hotel saves a new token while the tick holds the old copy.
+                # A hotel saves new numbers while the tick holds the old copy.
                 fresh = Tenant.objects.get(pk=TENANT_ID)
-                fresh.additional_info[SETTINGS_KEY]["channels"]["whatsapp"]["access_token"] = "new-token"
+                fresh.additional_info[SETTINGS_KEY]["channels"]["whatsapp"]["recipients"] = [GOOD]
                 Tenant.objects.filter(pk=TENANT_ID).update(additional_info=fresh.additional_info)
-                raise DeliveryError("token expired", permanent=True, stop_channel=True)
+                raise DeliveryError(f"{BAD}: not a WhatsApp number", permanent=True, stop_channel=True)
 
         dispatch(now=self.now, channels=[SettingsChangedMidTick()])
 
         block = self.channel_settings("whatsapp")
-        self.assertEqual(block["access_token"], "new-token")
-        self.assertEqual(block["last_error"], "token expired")
+        self.assertEqual(block["recipients"], [GOOD])
+        self.assertEqual(block["last_error"], f"{BAD}: not a WhatsApp number")
+
+
+class QuotaTest(DispatcherTestCase):
+    """Past the tenant's daily WhatsApp limit alarms are skipped, never sent later."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure(whatsapp={"enabled": True, "recipients": [GOOD, BAD]})
+
+    def run_whatsapp(self, errors=None):
+        channel = FakeWhatsAppChannel(errors)
+        return channel, dispatch(now=self.now, channels=[channel])
+
+    def test_a_raise_over_the_limit_is_skipped_for_good(self):
+        alarm = self.make_alarm()
+
+        channel, stats = self.run_whatsapp({BAD: QuotaExceeded("limit reached")})
+
+        self.assertEqual(channel.sent, [(GOOD, [alarm.id])])
+        self.assertEqual(stats["skipped"], 1)
+        self.assertEqual(stats["failed"], 0)
+        self.assertFalse(self.mark(alarm, f"whatsapp:{GOOD}").skipped)
+        self.assertTrue(self.mark(alarm, f"whatsapp:{BAD}").skipped)
+        self.assertIsNone(self.channel_settings("whatsapp").get("last_error"))
+
+        # Not a backlog: the next day's budget does not bring it back.
+        channel, _ = self.run_whatsapp()
+        self.assertEqual(channel.sent, [])
+
+    def test_a_skipped_raise_gets_no_clear(self):
+        alarm = self.make_alarm()
+        self.run_whatsapp({BAD: QuotaExceeded("limit reached")})
+
+        alarm.refresh_from_db()
+        alarm.cleared = True
+        alarm.clear_ts = self.now
+        alarm.save()
+
+        channel, stats = self.run_whatsapp()
+
+        self.assertEqual(channel.sent, [(GOOD, [alarm.id])])
+        self.assertEqual(stats["cleared"], 1)
+
+    def test_a_clear_over_the_limit_is_skipped_too(self):
+        alarm = self.make_alarm()
+        self.run_whatsapp()
+
+        alarm.refresh_from_db()
+        alarm.cleared = True
+        alarm.clear_ts = self.now
+        alarm.save()
+
+        _, stats = self.run_whatsapp({GOOD: QuotaExceeded("limit reached"), BAD: QuotaExceeded("limit reached")})
+
+        self.assertEqual(stats["skipped"], 2)
+        mark = self.mark(alarm, f"whatsapp:{GOOD}")
+        self.assertTrue(mark.skipped)
+        self.assertIsNotNone(mark.cleared_at)
+
+        channel, _ = self.run_whatsapp()
+        self.assertEqual(channel.sent, [])

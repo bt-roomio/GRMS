@@ -1,15 +1,18 @@
+import logging
 import re
 from collections.abc import Callable
 from typing import Any, ClassVar
 
 from django.conf import settings
 
-from alarms.channels.base import DeliveryError
+from alarms.channels.base import DeliveryError, QuotaExceeded
 from alarms.constants import SEVERITY_RANK
 from alarms.notifications.message import alarm_lines, tenant_title, timezone_offset
+from alarms.whatsapp import quota
 from alarms.whatsapp.client import WhatsAppClient
 from alarms.whatsapp.exceptions import WhatsAppAPIError, WhatsAppSenderRejected, WhatsAppUnavailable
-from core.utils.secrets import SecretDecryptionError, decrypt
+
+logger = logging.getLogger(__name__)
 
 # Meta refuses template parameters with newlines, tabs or more than four
 # consecutive spaces, and the whole body is capped at 1024 characters.
@@ -29,15 +32,12 @@ class WhatsAppChannel:
         Top: {{4}}
         See the roomio panel for details.
 
-    Its name and language are installation settings (``WA_ALARM_TEMPLATE``,
-    ``WA_TEMPLATE_LANGUAGE``); each hotel gets a template of that name approved
-    in its own WhatsApp Business Account.
-
-    Sender: always the hotel's own number — ``phone_number_id`` and the
-    ``access_token`` (stored encrypted) from its block. There is deliberately
-    no installation number to fall back to: Meta bills the sending account, and
-    a hotel must never send at roomio's expense. Every refusal therefore
-    concerns one tenant and lands in its ``last_error``.
+    Sender: roomio's own WhatsApp Business number for every hotel
+    (``WA_PHONE_NUMBER_ID``, ``WA_ACCESS_TOKEN``), so the template
+    (``WA_ALARM_TEMPLATE``, ``WA_TEMPLATE_LANGUAGE``) is approved once, in
+    roomio's account. A hotel only lists its recipients. Meta bills roomio,
+    so every hotel has a daily message budget (``alarms.whatsapp.quota``);
+    past it, alarms are marked as skipped instead of sent.
 
     Each number is its own target with its own ``AlarmNotification`` rows
     (``whatsapp:<number>``): a timeout retries that number alone, and a number
@@ -45,21 +45,12 @@ class WhatsAppChannel:
     """
 
     name: ClassVar[str] = "whatsapp"
-    defaults: ClassVar[dict[str, Any]] = {
-        "enabled": False,
-        "recipients": [],
-        "phone_number_id": "",
-        # Fernet ciphertext; the settings API never returns it.
-        "access_token": "",
-        "last_error": None,
-    }
+    defaults: ClassVar[dict[str, Any]] = {"enabled": False, "recipients": [], "last_error": None}
 
-    def __init__(self, client_factory: Callable[..., WhatsAppClient] = WhatsAppClient):
+    def __init__(self, client_factory: Callable[[], WhatsAppClient] = WhatsAppClient):
         self.client_factory = client_factory
 
     def is_configured(self, config: dict) -> bool:
-        # Credentials are not part of it on purpose: enabled without them must
-        # surface as last_error, not as silence.
         return bool(config.get("enabled") and config.get("recipients"))
 
     def targets(self, config: dict) -> list[tuple[str, dict]]:
@@ -68,46 +59,32 @@ class WhatsAppChannel:
         # AlarmNotification.channel.
         return [(f"{self.name}:{phone}", {**config, "recipients": [phone]}) for phone in config["recipients"]]
 
-    def client_for(self, config: dict) -> WhatsAppClient:
-        phone_number_id = config.get("phone_number_id") or ""
-        access_token = config.get("access_token") or ""
-        if not phone_number_id or not access_token:
-            raise DeliveryError(
-                "phone_number_id and access_token of the hotel's own number are required",
-                permanent=True,
-                stop_channel=True,
-            )
-
-        try:
-            token = decrypt(access_token)
-        except SecretDecryptionError as exc:
-            raise DeliveryError(
-                "Stored access token cannot be decrypted; enter it again", permanent=True, stop_channel=True
-            ) from exc
-
-        try:
-            return self.client_factory(token=token, phone_number_id=phone_number_id)
-        except WhatsAppSenderRejected as exc:
-            raise DeliveryError(str(exc), permanent=True, stop_channel=True) from exc
-
     def send(self, tenant, config: dict, raised: list, cleared: list) -> None:
         """
         Sends to every number in ``config["recipients"]`` and stops at the
         first failure. The dispatcher passes one number at a time (see
         ``targets``), so a failure never hides who already got the message.
+
+        Raises ``ChannelNotConfigured`` (no sender on this installation, or
+        Meta refused it) for the dispatcher to skip WhatsApp for every hotel
+        this tick, and ``QuotaExceeded`` once the hotel's budget is spent.
         """
         params = build_params(tenant, raised, cleared)
 
-        with self.client_for(config) as client:
+        with self.client_factory() as client:
             for phone in config["recipients"]:
+                if not quota.take(tenant):
+                    raise QuotaExceeded(f"Daily WhatsApp limit of {quota.daily_limit(tenant)} messages reached")
                 try:
                     client.send_template(phone, settings.WA_ALARM_TEMPLATE, settings.WA_TEMPLATE_LANGUAGE, params)
                 except (WhatsAppAPIError, WhatsAppUnavailable) as exc:
+                    quota.release(tenant)
                     raise DeliveryError(f"{phone}: {exc.description}", permanent=exc.is_permanent) from exc
                 except WhatsAppSenderRejected as exc:
-                    # The hotel's token or template: every other number would
-                    # get the same answer, and only this tenant can fix it.
-                    raise DeliveryError(str(exc), permanent=True, stop_channel=True) from exc
+                    quota.release(tenant)
+                    # roomio's token or template: nothing a hotel can fix.
+                    logger.error("WhatsApp sender rejected: %s", exc)
+                    raise
 
 
 def build_params(tenant, raised: list, cleared: list) -> list[str]:

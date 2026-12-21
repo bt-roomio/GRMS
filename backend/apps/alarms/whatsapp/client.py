@@ -7,6 +7,7 @@ from django.conf import settings
 from alarms.whatsapp.exceptions import (
     SENDER_ERROR_CODES,
     WhatsAppAPIError,
+    WhatsAppNotConfigured,
     WhatsAppSenderRejected,
     WhatsAppUnavailable,
 )
@@ -24,17 +25,20 @@ class WhatsAppClient:
     """
 
     def __init__(
-        self, token: str, phone_number_id: str, graph_version: str | None = None, timeout: float | None = None
+        self,
+        token: str | None = None,
+        phone_number_id: str | None = None,
+        graph_version: str | None = None,
+        timeout: float | None = None,
     ):
-        # Credentials always come from the tenant's settings: there is no
-        # installation-wide sender (see alarms.channels.whatsapp).
-        self.token = token
-        self.phone_number_id = phone_number_id
+        # roomio's own number, shared by every hotel (see alarms.channels.whatsapp).
+        self.token = token if token is not None else settings.WA_ACCESS_TOKEN
+        self.phone_number_id = phone_number_id if phone_number_id is not None else settings.WA_PHONE_NUMBER_ID
         self.graph_version = graph_version or settings.WA_GRAPH_VERSION
         self.timeout = timeout if timeout is not None else settings.WA_TIMEOUT
 
         if not self.token or not self.phone_number_id:
-            raise WhatsAppSenderRejected("token and phone_number_id are required")
+            raise WhatsAppNotConfigured("WA_PHONE_NUMBER_ID and WA_ACCESS_TOKEN must be set to send WhatsApp messages")
 
         self.session = requests.Session()
         # In a header, not the URL, so the token never lands in a log line.
