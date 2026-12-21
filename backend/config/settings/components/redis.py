@@ -44,7 +44,16 @@ CHANNEL_LAYERS = {
         "CONFIG": {
             # socket_timeout=None: redis-py 8 defaults to 5 s, which aborts the 5 s BZPOPMIN that
             # channels-redis blocks on while a consumer waits for messages (TimeoutError after 5 s idle)
-            "hosts": [{"address": f"redis://{REDIS_HOST}:{REDIS_PORT}", "socket_timeout": None}],
+            # max_connections: redis-py 8 caps a pool at 100 by default (it was unlimited before). A batch
+            # publish fans out group_send for every device group at once via asyncio.gather, so a burst
+            # with more than 100 groups failed with MaxConnectionsError.
+            "hosts": [
+                {
+                    "address": f"redis://{REDIS_HOST}:{REDIS_PORT}",
+                    "socket_timeout": None,
+                    "max_connections": int(os.getenv("CHANNEL_LAYER_MAX_CONNECTIONS", "1000")),
+                }
+            ],
             "serializer_format": "uuidjson",
             "capacity": 5000,
             "expiry": 30,
