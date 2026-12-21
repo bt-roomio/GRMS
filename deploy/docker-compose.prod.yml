@@ -31,6 +31,12 @@ services:
       - -c
       - track_io_timing=on
       - -c
+      - log_connections=on
+      - -c
+      - log_disconnections=on
+      - -c
+      - log_statement=ddl
+      - -c
       - shared_buffers=1GB
       - -c
       - effective_cache_size=3GB
@@ -76,8 +82,9 @@ services:
           memory: 128M
 
   rabbitmq:
-    ports:
-      - "15672:15672"
+    # Compose merges port lists, so !override is needed to drop the base entries.
+    ports: !override
+      - "127.0.0.1:15672:15672"
     deploy:
       resources:
         limits:
@@ -189,7 +196,8 @@ services:
   # ---------------------------------------------------------------------------
 
   mqtt:
-    ports: []   # closed to the outside, mqtt is reachable only via the internal network
+    # Devices connect from the internet on MQTT_EXTERNAL_PORT (9000), so the base
+    # port mapping must stay published here. Do not reset it.
     deploy:
       resources:
         limits:

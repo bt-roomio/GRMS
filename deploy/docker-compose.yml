@@ -101,6 +101,12 @@ services:
       - pg_stat_statements.track=top
       - -c
       - track_io_timing=on
+      - -c
+      - log_connections=on
+      - -c
+      - log_disconnections=on
+      - -c
+      - log_statement=ddl
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -207,9 +213,10 @@ services:
     volumes:
       - rabbitmq4_data:/var/lib/rabbitmq
       - ./rabbitmq/20-grms.conf:/etc/rabbitmq/conf.d/20-grms.conf:ro
+    # Management UI on localhost only (reach it via an SSH tunnel). AMQP 5672 stays
+    # inside roomio_net: publishing it gave a random port open to the internet.
     ports:
-      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
-      - "5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     networks:
       - roomio_net
     logging: *default-logging
