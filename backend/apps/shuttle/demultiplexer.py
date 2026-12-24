@@ -1,5 +1,6 @@
 from alarms.v2_consumers.alarms import AlarmConsumer
 from shuttle.utils.demultiplexer import LazyJsonWebsocketDemultiplexer
+from shuttle.v2_consumers.ac_efficiency import AcEfficiencyConsumer
 from shuttle.v2_consumers.attributes import AttributeConsumer
 from shuttle.v2_consumers.card_logs import CardLogConsumer
 from shuttle.v2_consumers.cards import CardConsumer
@@ -42,6 +43,7 @@ class Demultiplexer(LazyJsonWebsocketDemultiplexer):
         "tskv_tenant_history": TsKvTenantHistoryConsumer.as_asgi(),
         "ts_kv_history": TsKvHistoryConsumer.as_asgi(),
         "ts_kv_latest": TsKvLatestConsumer.as_asgi(),
+        "ac_efficiency": AcEfficiencyConsumer.as_asgi(),
         "emergency_status": EmergencyStatus.as_asgi(),
         "need_sync": NeedSyncConsumer.as_asgi(),
         "fleet_nodes": FleetNodeConsumer.as_asgi(),

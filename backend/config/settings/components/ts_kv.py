@@ -15,3 +15,9 @@ TSKV_PURGE_AFTER_DAYS = int(os.getenv("TSKV_PURGE_AFTER_DAYS", "30"))
 # ts_kv rows. TSKV_HISTORY_CACHE_MAX_TTL=0 disables the cache.
 TSKV_HISTORY_CACHE_MIN_TTL = int(os.getenv("TSKV_HISTORY_CACHE_MIN_TTL", "30"))
 TSKV_HISTORY_CACHE_MAX_TTL = int(os.getenv("TSKV_HISTORY_CACHE_MAX_TTL", "300"))
+
+# Redis cache of the AC efficiency widget (shuttle/services/ac_efficiency.py): how long, in seconds,
+# the hourly sums of a finished day are kept (up to twice that, so that the days of a month do not
+# expire at once); the current day is refreshed every minute. A stay or
+# telemetry edited afterwards shows up when the entry expires. 0 disables the cache.
+AC_EFFICIENCY_CACHE_TTL = int(os.getenv("AC_EFFICIENCY_CACHE_TTL", str(3 * 24 * 3600)))
