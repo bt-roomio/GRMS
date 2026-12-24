@@ -359,8 +359,8 @@ def handle_canceled(data):
         return
 
     room = guest.room
+    # Still a reservation: an inactive one is a cancelled one, see Guest.status
     guest.is_active = False
-    guest.is_reservation = False
     guest.save()
 
     logger.info(

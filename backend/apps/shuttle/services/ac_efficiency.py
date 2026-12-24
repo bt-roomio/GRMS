@@ -147,8 +147,8 @@ def _in_range(value: float | None, limits: tuple[float, float]) -> bool:
 def _get_stays(tenant_id, start: float, end: float, now: float) -> dict[UUID, list[Interval]]:
     """Checked-in time per room. ``check_out`` is the planned one, so an active guest stays until now.
 
-    A cancelled reservation looks like a finished stay, but nobody was ever checked in or out: it has
-    neither source. A guest who left without a ``check_out`` is skipped, their stay has no known end.
+    Reservations cancelled by a PMS before ``Guest.status`` existed look like finished stays, but nobody
+    was ever checked in or out: they have neither source. A guest who left without a ``check_out`` is skipped, their stay has no known end.
     """
     came = Q(check_in_source__isnull=False) | Q(check_out_source__isnull=False)
     guests = Guest.objects.filter(

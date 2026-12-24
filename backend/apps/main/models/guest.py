@@ -2,7 +2,7 @@ from typing import ClassVar, cast
 from uuid import UUID
 
 from django.db import models
-from django.db.models import CASCADE, SET_NULL
+from django.db.models import CASCADE, SET_NULL, Case, Value, When
 
 from core.models import BaseModel
 from main.querysets.guest import GuestQuerySet
@@ -18,9 +18,28 @@ class Guest(BaseModel):
         FIAS = "fias", "FIAS"
         AUTO = "auto", "Auto"  # scheduled tasks (auto_check_out)
 
+    class STATUS(models.TextChoices):
+        RESERVED = "reserved", "Reserved"
+        CHECKED_IN = "checked_in", "Checked in"
+        CHECKED_OUT = "checked_out", "Checked out"
+        CANCELLED = "cancelled", "Cancelled"  # a reservation closed before anyone checked in
+
     name = models.CharField(max_length=255)
+    # Set the two flags, `status` follows them. A reservation that is cancelled stays a reservation:
+    # that is what tells it from a guest who has left.
     is_active = models.BooleanField(default=True)
     is_reservation = models.BooleanField(default=False)
+    # Computed by the database, so bulk updates cannot leave it behind
+    status = models.GeneratedField(
+        expression=Case(
+            When(is_active=True, is_reservation=True, then=Value("reserved")),
+            When(is_active=True, then=Value("checked_in")),
+            When(is_reservation=True, then=Value("cancelled")),
+            default=Value("checked_out"),
+        ),
+        output_field=models.CharField(choices=STATUS.choices, max_length=20),
+        db_persist=True,
+    )
     reservation_number = models.CharField(max_length=255, null=True, blank=True)
     lastname = models.CharField(max_length=255, null=True, blank=True)
     gender = models.CharField(max_length=255, null=True, blank=True)
@@ -47,6 +66,11 @@ class Guest(BaseModel):
 
     def __str__(self):
         return f"{self.name} {self.lastname} in {self.room}"
+
+    def save(self, *args, **kwargs):
+        # Django reads a generated column back on INSERT only: after an UPDATE it is loaded on access
+        self.__dict__.pop("status", None)
+        super().save(*args, **kwargs)
 
     def mark_checked_in(self, source: str, user=None) -> None:
         """Stamp a new stay; clears check-out marks left from a previous stay with the same record."""

@@ -58,6 +58,8 @@ class GuestSerializer(serializers.ModelSerializer):
     and "user" (the acting user, omitted for integrations).
     """
 
+    status = serializers.ChoiceField(choices=Guest.STATUS.choices, read_only=True)
+
     def _actor(self):
         return actor_from_context(self.context)
 
@@ -106,6 +108,10 @@ class GuestSerializer(serializers.ModelSerializer):
                         str(device.id), access_context.get("blocked_cards"), 1, guest_id=str(instance.id)
                     )
                 blocked_guest_cards.update(is_blocked=False)
+
+        if validated_data.get("is_active") is False:
+            # Closing a stay does not change what it was: a reservation becomes cancelled, not checked out
+            validated_data["is_reservation"] = instance.is_reservation
 
         room_to_update = None
         checked_out = False
@@ -170,6 +176,7 @@ class GuestSerializer(serializers.ModelSerializer):
             "birthday",
             "is_active",
             "is_reservation",
+            "status",
             "room",
             "check_in",
             "check_out",
