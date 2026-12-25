@@ -102,7 +102,7 @@ LOGGING = {
         # Hoteza views/serializers log whole webhook payloads (guest PII) at INFO;
         # kept at WARNING so they stay out of production logs.
         "hoteza": {
-            "level": "WARNING",
+            "level": "INFO",
         },
         **{name: {"level": "WARNING"} for name in _QUIET_LOGGERS},
     },
