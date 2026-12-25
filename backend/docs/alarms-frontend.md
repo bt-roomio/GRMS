@@ -1,37 +1,37 @@
-# Alarms для фронтенда
+# Alarms for the frontend
 
-Всё, что нужно, чтобы собрать экраны аварий: какие запросы куда посылать, что приходит в ответ,
-как держать список живым и как устроен конструктор правил.
+Everything needed to build the alarm screens: which requests to send where, what comes back,
+how to keep the list live and how the rule builder works.
 
-Серверная механика (как вычисляются правила, что такое `DURATION`, как работает каскад шлюза)
-описана в [`alarms.md`](alarms.md) — здесь на неё есть ссылки, но читать её целиком не обязательно.
+The server side (how rules are evaluated, what `DURATION` is, how the gateway cascade works)
+is described in [`alarms.md`](alarms.md), which is referenced from here, but you do not have to read all of it.
 
-## Содержание
+## Contents
 
-1. [Старт и карта экранов](#1-старт-и-карта-экранов)
-2. [Общие правила API и права](#2-общие-правила-api-и-права)
-3. [Экраны аварий](#3-экраны-аварий)
-   - [3.1. Таблица и фильтры](#31-таблица-и-фильтры)
-   - [3.2. Живые обновления (WebSocket)](#32-живые-обновления-websocket)
-   - [3.3. Карточка и действия](#33-карточка-и-действия)
-   - [3.4. Счётчики для дашборда](#34-счётчики-для-дашборда)
-4. [Конструктор правил](#4-конструктор-правил)
-5. [Настройки уведомлений и тумблер устройства](#5-настройки-уведомлений-и-тумблер-устройства)
-6. [TypeScript-типы](#6-typescript-типы)
-7. [Грабли и чеклист приёмки](#7-грабли-и-чеклист-приёмки)
+1. [Getting started and screen map](#1-getting-started-and-screen-map)
+2. [General API rules and permissions](#2-general-api-rules-and-permissions)
+3. [Alarm screens](#3-alarm-screens)
+   - [3.1. Table and filters](#31-table-and-filters)
+   - [3.2. Live updates (WebSocket)](#32-live-updates-websocket)
+   - [3.3. Card and actions](#33-card-and-actions)
+   - [3.4. Counters for the dashboard](#34-counters-for-the-dashboard)
+4. [Rule builder](#4-rule-builder)
+5. [Notification settings and the device toggle](#5-notification-settings-and-the-device-toggle)
+6. [TypeScript types](#6-typescript-types)
+7. [Pitfalls and acceptance checklist](#7-pitfalls-and-acceptance-checklist)
 
 ---
 
-## 1. Старт и карта экранов
+## 1. Getting started and screen map
 
-Что нужно, чтобы сделать первый запрос, и какие экраны предстоит собрать.
+What you need for the first request, and which screens are to be built.
 
-### 1.1. С чего начать
+### 1.1. Where to start
 
-**Базовый URL** — `https://<api-host>/api/v1/`. Аварии живут под `alarms/`, правила — внутри
-под `alarms/rules/`, настройки уведомлений — в `main/notification-settings/`.
+**Base URL**: `https://<api-host>/api/v1/`. Alarms live under `alarms/`, rules inside it
+under `alarms/rules/`, notification settings in `main/notification-settings/`.
 
-**Токен.** Логин — обычный JWT-эндпоинт проекта:
+**Token.** Login is the project's regular JWT endpoint:
 
 ```http
 POST /api/v1/users/access-token/
@@ -44,75 +44,75 @@ Content-Type: application/json
 { "access": "eyJhbGciOiJIUzI1NiIs...", "refresh": "eyJhbGciOiJIUzI1NiIs..." }
 ```
 
-Обновление — `POST /api/v1/users/refresh-token/` с `{"refresh": "..."}`. В полезной нагрузке
-access-токена лежат `user_id`, `email`, `tenant_id`, `is_superuser`, `tenant_group_admin` — прав
-там **нет**, см. [2.6](#26-права-и-видимость-элементов).
+Refresh: `POST /api/v1/users/refresh-token/` with `{"refresh": "..."}`. The access token payload
+has `user_id`, `email`, `tenant_id`, `is_superuser`, `tenant_group_admin`; permissions are
+**not** there, see [2.6](#26-permissions-and-element-visibility).
 
-**Первый запрос** — активные аварии:
+**The first request**, active alarms:
 
 ```bash
 curl -s "https://<api-host>/api/v1/alarms/?status=ACTIVE&size=20" \
   -H "Authorization: Bearer $ACCESS"
 ```
 
-**Swagger** — `/api/v1/swagger/`, ReDoc — `/api/v1/redoc/`. Теги `alarms` и `main`. Стрим `alarms` по WebSocket — в AsyncAPI: `/api/v1/asyncapi/`.
-Схема в JSON — `/api/v1/schema/?format=json`.
+**Swagger**: `/api/v1/swagger/`, ReDoc: `/api/v1/redoc/`. Tags `alarms` and `main`. The WebSocket stream `alarms` is in AsyncAPI: `/api/v1/asyncapi/`.
+The schema in JSON: `/api/v1/schema/?format=json`.
 
-### 1.2. Какие экраны нужны
+### 1.2. Which screens are needed
 
-| Экран / элемент                             | Что показывает                                                                    | Эндпоинты и стримы                                                                                                 |
+| Screen / element                            | What it shows                                                                     | Endpoints and streams                                                                                              |
 | ------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| **Аварии** — таблица с фильтрами            | Активные аварии и журнал закрытых (это один список, отличается фильтром `status`) | `GET alarms/`, WS-стрим `alarms`, `GET alarms/types/` для выпадающего списка типов                                 |
-| **Карточка аварии**                         | Детали, история комментариев, кнопки действий                                     | `GET alarms/<id>/`, `GET/POST alarms/<id>/comments/`, `POST alarms/<id>/{ack,clear,assign}/`                       |
-| **Массовые действия** в таблице             | Квитировать/закрыть выделенное                                                    | `POST alarms/bulk/ack/`, `POST alarms/bulk/clear/`                                                                 |
-| **Плашки на дашборде**                      | Сколько активных, сколько неквитированных, разбивка по severity и типам           | `GET alarms/summary/`                                                                                              |
-| **Вкладка «Аварии» в карточке устройства**  | Аварии устройства, включая аварию его шлюза                                       | `GET alarms/?device=<id>`                                                                                          |
-| **Вкладка «Аварии» в карточке номера**      | Аварии устройств номера                                                           | `GET alarms/?room=<id>`                                                                                            |
-| **Конструктор правил** | Редактор правил: условия, пороги, расписания | `GET/POST alarms/rules/`, `GET/PUT/DELETE alarms/rules/<id>/`, `POST alarms/rules/bulk/`, `POST alarms/rules/preview/`, `GET alarms/rule-templates/`, `GET alarms/available-keys/` |
-| **Настройки → Уведомления**                 | Telegram, WhatsApp и email тенанта                                                         | `GET/PUT main/notification-settings/`                                                                              |
-| **Тумблер в карточке устройства**           | «Уведомлять о потере связи»                                                       | поле `notify_on_offline` в `GET/PUT main/device/<id>/`                                                             |
+| **Alarms**: a table with filters            | Active alarms and the journal of cleared ones (one list, only the `status` filter differs) | `GET alarms/`, WS stream `alarms`, `GET alarms/types/` for the type dropdown                              |
+| **Alarm card**                              | Details, comment history, action buttons                                          | `GET alarms/<id>/`, `GET/POST alarms/<id>/comments/`, `POST alarms/<id>/{ack,clear,assign}/`                       |
+| **Bulk actions** in the table               | Acknowledge/clear the selected ones                                               | `POST alarms/bulk/ack/`, `POST alarms/bulk/clear/`                                                                 |
+| **Dashboard tiles**                         | How many are active, how many unacknowledged, a breakdown by severity and type    | `GET alarms/summary/`                                                                                              |
+| **"Alarms" tab in the device card**         | Alarms of the device, including the alarm of its gateway                          | `GET alarms/?device=<id>`                                                                                          |
+| **"Alarms" tab in the room card**           | Alarms of the room's devices                                                      | `GET alarms/?room=<id>`                                                                                            |
+| **Rule builder** | Rule editor: conditions, thresholds, schedules | `GET/POST alarms/rules/`, `GET/PUT/DELETE alarms/rules/<id>/`, `POST alarms/rules/bulk/`, `POST alarms/rules/preview/`, `GET alarms/rule-templates/`, `GET alarms/available-keys/` |
+| **Settings → Notifications**                | Telegram, WhatsApp and email of the tenant                                        | `GET/PUT main/notification-settings/`                                                                              |
+| **Toggle in the device card**               | "Notify about lost connection"                                                    | the `notify_on_offline` field in `GET/PUT main/device/<id>/`                                                       |
 
-Минимальный объём, который уже полезен: таблица аварий + карточка + `ack`/`clear`. Конструктор
-правил можно делать второй итерацией — до него правила заводят через Swagger.
+The minimum that is already useful: the alarm table + the card + `ack`/`clear`. The rule builder
+can be the second iteration; until then rules are created through Swagger.
 
 ---
 
-## 2. Общие правила API и права
+## 2. General API rules and permissions
 
-### 2.1. Заголовки
+### 2.1. Headers
 
 ```http
 Authorization: Bearer <access>
 Content-Type: application/json
 ```
 
-### 2.2. Пагинация
+### 2.2. Pagination
 
-Все списки, кроме комментариев, постраничные:
+All lists except comments are paginated:
 
-| Параметр | Значение                                |
+| Parameter | Value                                  |
 | -------- | --------------------------------------- |
-| `page`   | Номер страницы, с `1`. По умолчанию `1` |
-| `size`   | Размер страницы, по умолчанию `15`      |
+| `page`   | Page number, from `1`. Default `1`      |
+| `size`   | Page size, default `15`                 |
 
-Ответ:
+Response:
 
 ```jsonc
 { "count": 137, "results": [/* ... */] }
 ```
 
-`count` — общее число записей под фильтром, ссылок `next`/`previous` нет: считайте число страниц
-как `Math.ceil(count / size)`.
+`count` is the total number of records matching the filter, there are no `next`/`previous` links: compute the number of
+pages as `Math.ceil(count / size)`.
 
-### 2.3. Списочные параметры
+### 2.3. List parameters
 
-Повторяются, а не склеиваются через запятую:
+They are repeated, not joined with commas:
 
 ```text
 ?severity=CRITICAL&severity=MAJOR&alarm_type=Device%20Offline&sort_by=-start_ts
 ```
 
-`URLSearchParams` с `append()` делает это сам:
+`URLSearchParams` with `append()` does this by itself:
 
 ```ts
 const query = new URLSearchParams();
@@ -120,115 +120,115 @@ query.set("status", "ACTIVE");
 ["CRITICAL", "MAJOR"].forEach((s) => query.append("severity", s));
 ```
 
-### 2.4. Даты
+### 2.4. Dates
 
-- В ответах — ISO 8601 в **UTC**: `"2026-09-14T10:18:00.412305Z"`. Микросекунды есть, `new Date()`
-  их переварит.
-- В фильтрах принимается ISO 8601 с зоной: `2026-09-14T00:00:00+05:00`. В query-строке `+`
-  обязательно кодировать как `%2B`, иначе он станет пробелом и запрос упадёт с `400`.
-  `URLSearchParams` кодирует правильно, ручная склейка строк — нет.
-- Поле `created_at` — **Unix-время в миллисекундах** (число), а не строка. Это общая особенность
-  проекта: `start_ts`/`end_ts`/`ack_ts`/`clear_ts` — строки ISO, `created_at` — число.
-- Время показывайте в часовом поясе отеля. Он лежит в настройках тенанта
-  (`additional_info.general_settings.timezone`) целым числом часов — то же смещение использует
-  сервер в Telegram-уведомлениях.
+- Responses have ISO 8601 in **UTC**: `"2026-09-14T10:18:00.412305Z"`. Microseconds are there, `new Date()`
+  can handle them.
+- Filters accept ISO 8601 with a zone: `2026-09-14T00:00:00+05:00`. In the query string `+`
+  must be encoded as `%2B`, otherwise it becomes a space and the request fails with `400`.
+  `URLSearchParams` encodes it correctly, joining strings by hand does not.
+- The `created_at` field is **Unix time in milliseconds** (a number), not a string. This is a general quirk of
+  the project: `start_ts`/`end_ts`/`ack_ts`/`clear_ts` are ISO strings, `created_at` is a number.
+- Show the time in the hotel's time zone. It is in the tenant settings
+  (`additional_info.general_settings.timezone`) as a whole number of hours; the server uses the same offset
+  in Telegram notifications.
 
-### 2.5. Коды ответов
+### 2.5. Response codes
 
-| Код   | Когда                                 | Что показывать                                                          |
+| Code  | When                                  | What to show                                                            |
 | ----- | ------------------------------------- | ----------------------------------------------------------------------- |
-| `200` | Успех                                 |                                                                         |
-| `201` | Комментарий создан                    |                                                                         |
-| `204` | Удалено (авария, комментарий)         |                                                                         |
-| `400` | Невалидное тело или query-параметры   | Ошибки полей, см. ниже                                                  |
-| `401` | Нет/просрочен токен                   | Разлогин, редирект на вход                                              |
-| `403` | Нет права                             | Прячьте кнопку заранее (2.6); если всё же пришло — тост с `detail` |
-| `404` | Нет объекта **или** он чужого тенанта | «Авария не найдена»                                                     |
+| `200` | Success                               |                                                                         |
+| `201` | Comment created                       |                                                                         |
+| `204` | Deleted (alarm, comment)              |                                                                         |
+| `400` | Invalid body or query parameters      | Field errors, see below                                                 |
+| `401` | No token or it has expired            | Log out, redirect to login                                              |
+| `403` | No permission                         | Hide the button in advance (2.6); if it still comes, a toast with `detail` |
+| `404` | No object **or** it belongs to another tenant | "Alarm not found"                                               |
 
-Ошибки DRF приходят либо как `{"detail": "..."}`, либо как объект по полям:
+DRF errors come either as `{"detail": "..."}` or as an object by fields:
 
 ```json
 { "ids": ["Ensure this field has no more than 500 elements."] }
 ```
 
-Ошибки правил вложены по структуре JSON правила — разбор в
-[4.8](#48-как-показывать-ошибки-валидации).
+Rule errors are nested along the structure of the rule's JSON, see
+[4.8](#48-how-to-show-validation-errors).
 
-### 2.6. Права и видимость элементов
+### 2.6. Permissions and element visibility
 
-На сервере проверяются **Django-права**. В токене их нет, поэтому фронт забирает их из своего
-пользователя — `user_id` берётся из полезной нагрузки access-токена:
+The server checks **Django permissions**. They are not in the token, so the frontend takes them from its own
+user; `user_id` comes from the access token payload:
 
 ```http
 GET /api/v1/users/user/<user_id>/
 ```
 
-В ответе — `roles[]`, у каждой роли `permissions[]` (объекты с `codename`) и
-`additional_info.ui_permissions` (строковые UI-ключи проекта).
+The response has `roles[]`, each role has `permissions[]` (objects with `codename`) and
+`additional_info.ui_permissions` (the project's string UI keys).
 
-Для аварий есть и то, и другое:
+Alarms have both:
 
-| Действие в UI                                                    | Django-право (`codename`)                                   | UI-ключ                             |
+| UI action                                                        | Django permission (`codename`)                              | UI key                              |
 | ---------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------- |
-| Видеть раздел «Аварии», таблицу, карточку, комментарии, счётчики | `view_alarm`                                                | `s-gen-alarms`, `s-gen-alarms-read` |
-| Кнопка «Квитировать», массовое квитирование                      | `ack_alarm`                                                 | `s-gen-alarms-edit`                 |
-| Кнопка «Закрыть», массовое закрытие                              | `clear_alarm`                                               | `s-gen-alarms-edit`                 |
-| Кнопка «Назначить»                                               | `assign_alarm`                                              | `s-gen-alarms-edit`                 |
-| Кнопка «Удалить аварию»                                          | `delete_alarm`                                              | `s-gen-alarms-edit`                 |
-| Поле ввода комментария, правка и удаление своего                 | `change_alarm`                                              | `s-gen-alarms-edit`                 |
-| Открыть конструктор правил, превью                               | `view_alarmrule`                                            | права профилей устройств            |
-| Создать правило                                                  | `add_alarmrule`                                             | права профилей устройств            |
-| Изменить правило, массовая замена                                | `change_alarmrule`                                          | права профилей устройств            |
-| Удалить правило                                                  | `delete_alarmrule`                                          | права профилей устройств            |
-| Каталог ключей (`available-keys`)                                | `view_deviceprofile`                                        | права профилей устройств            |
-| Экран «Уведомления»                                              | `view_notificationsettings` / `change_notificationsettings` | настройки тенанта                   |
+| See the "Alarms" section, table, card, comments, counters        | `view_alarm`                                                | `s-gen-alarms`, `s-gen-alarms-read` |
+| "Acknowledge" button, bulk acknowledgement                       | `ack_alarm`                                                 | `s-gen-alarms-edit`                 |
+| "Clear" button, bulk clearing                                    | `clear_alarm`                                               | `s-gen-alarms-edit`                 |
+| "Assign" button                                                  | `assign_alarm`                                              | `s-gen-alarms-edit`                 |
+| "Delete alarm" button                                            | `delete_alarm`                                              | `s-gen-alarms-edit`                 |
+| Comment input, editing and deleting one's own                    | `change_alarm`                                              | `s-gen-alarms-edit`                 |
+| Open the rule builder, preview                                   | `view_alarmrule`                                            | device profile permissions          |
+| Create a rule                                                    | `add_alarmrule`                                             | device profile permissions          |
+| Change a rule, bulk replacement                                  | `change_alarmrule`                                          | device profile permissions          |
+| Delete a rule                                                    | `delete_alarmrule`                                          | device profile permissions          |
+| Key catalog (`available-keys`)                                   | `view_deviceprofile`                                        | device profile permissions          |
+| "Notifications" screen                                           | `view_notificationsettings` / `change_notificationsettings` | tenant settings                     |
 
-Важные нюансы:
+Important details:
 
-- **`s-gen-alarms*` сервер не проверяет** — это только для скрытия элементов. Решение о доступе
-  принимают Django-права, поэтому прятать кнопку по UI-ключу, но слать запрос без права —
-  гарантированный `403`.
-- У роли `TENANT_ADMIN` все права на аварии выданы фикстурой; суперпользователь имеет все права и
-  видит аварии **всех** тенантов в списке, карточке и счётчиках.
-- Комментарий можно править и удалять **только свой** и только пользовательский: у `SYSTEM`-записей
-  кнопок быть не должно (сервер ответит `403`).
+- **The server does not check `s-gen-alarms*`**: they are only for hiding elements. Access is decided
+  by Django permissions, so hiding a button by the UI key but sending the request without the permission is
+  a guaranteed `403`.
+- The `TENANT_ADMIN` role gets all alarm permissions from a fixture; a superuser has all permissions and
+  sees alarms of **all** tenants in the list, card and counters.
+- Only **one's own** comment can be edited and deleted, and only a user one: `SYSTEM` records
+  must have no buttons (the server answers `403`).
 
 ---
 
-## 3. Экраны аварий
+## 3. Alarm screens
 
-Таблица, живые обновления, карточка и плашки на дашборде — четыре части одного
-рабочего места дежурного.
+The table, live updates, the card and the dashboard tiles are four parts of one
+workplace of the person on duty.
 
-### 3.1. Таблица и фильтры
+### 3.1. Table and filters
 
-Активные аварии и журнал — **один и тот же эндпоинт**, разница только в фильтре `status`. Делайте
-один экран с переключателем, а не два.
+Active alarms and the journal are **the same endpoint**, only the `status` filter differs. Make
+one screen with a switch, not two.
 
 ```http
 GET /api/v1/alarms/?status=ACTIVE&severity=CRITICAL&severity=MAJOR&page=1&size=25
 ```
 
-#### Фильтры
+#### Filters
 
-| Параметр               | Тип             | Примечание                                                                                                             |
+| Parameter              | Type            | Note                                                                                                                   |
 | ---------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `status`               | строка          | `ACTIVE`, `CLEARED`, `UNACK`, `ACK`, `ACTIVE_UNACK`, `ACTIVE_ACK`, `CLEARED_UNACK`, `CLEARED_ACK`. Без параметра — все |
-| `alarm_type`           | повторяемый     | Значения берите из `GET alarms/types/`                                                                                 |
-| `severity`             | повторяемый     | `CRITICAL`, `MAJOR`, `MINOR`, `WARNING`, `INDETERMINATE`                                                               |
-| `device`               | UUID            | Аварии устройства **и** аварии, распространённые на него (авария шлюза)                                                |
-| `room`                 | UUID            | Номер, в котором стояло устройство на момент создания аварии                                                           |
-| `assignee`             | UUID или `none` | `none` — неназначенные. Пустая строка не фильтрует                                                                     |
-| `date_from`, `date_to` | ISO 8601        | По `start_ts`, границы включительно                                                                                    |
-| `search_value`         | строка          | Подстрока в типе аварии, имени устройства или номере комнаты                                                           |
-| `sort_by`              | повторяемый     | `start_ts`, `end_ts`, `severity`, `alarm_type`, с `-` для убывания. По умолчанию `-start_ts`                           |
-| `page`, `size`         | числа           |                                                                                                                        |
+| `status`               | string          | `ACTIVE`, `CLEARED`, `UNACK`, `ACK`, `ACTIVE_UNACK`, `ACTIVE_ACK`, `CLEARED_UNACK`, `CLEARED_ACK`. Without it, all     |
+| `alarm_type`           | repeatable      | Take the values from `GET alarms/types/`                                                                               |
+| `severity`             | repeatable      | `CRITICAL`, `MAJOR`, `MINOR`, `WARNING`, `INDETERMINATE`                                                               |
+| `device`               | UUID            | Alarms of the device **and** alarms propagated to it (the gateway's alarm)                                             |
+| `room`                 | UUID            | The room the device was in when the alarm was created                                                                  |
+| `assignee`             | UUID or `none`  | `none` means unassigned. An empty string does not filter                                                               |
+| `date_from`, `date_to` | ISO 8601        | By `start_ts`, bounds inclusive                                                                                        |
+| `search_value`         | string          | Substring in the alarm type, device name or room number                                                                |
+| `sort_by`              | repeatable      | `start_ts`, `end_ts`, `severity`, `alarm_type`, with `-` for descending. Default `-start_ts`                           |
+| `page`, `size`         | numbers         |                                                                                                                        |
 
-Статусы `ACTIVE`/`CLEARED` смотрят только на `cleared`, `UNACK`/`ACK` — только на `acknowledged`,
-составные — на оба флага. Поэтому «активные неквитированные» — это `ACTIVE_UNACK`, а не два
-параметра.
+The `ACTIVE`/`CLEARED` statuses look only at `cleared`, `UNACK`/`ACK` only at `acknowledged`,
+the compound ones at both flags. So "active unacknowledged" is `ACTIVE_UNACK`, not two
+parameters.
 
-#### Ответ
+#### Response
 
 ```json
 {
@@ -265,47 +265,47 @@ GET /api/v1/alarms/?status=ACTIVE&severity=CRITICAL&severity=MAJOR&page=1&size=2
 }
 ```
 
-#### Что выводить в колонках
+#### What to show in the columns
 
-| Колонка      | Поле              | Как                                                    |
+| Column       | Field             | How                                                    |
 | ------------ | ----------------- | ------------------------------------------------------ |
-| Время        | `start_ts`        | Для активных дополнительно «длится N» из `duration_ms` |
-| Severity     | `severity`        | Цвет и иконка, таблица ниже                            |
-| Тип          | `alarm_type`      |                                                        |
-| Сообщение    | `details.message` | Может быть `null` — тогда покажите `alarm_type`        |
-| Устройство   | `originator_name` | Ссылка по `originator`                                 |
-| Номер        | `room_number`     | Может быть `null` (устройство без номера)              |
-| Статус       | `status`          | Четыре значения, см. ниже                              |
-| Исполнитель  | `assignee`        | Объект `{id, email}` или `null`                        |
-| Длительность | `duration_ms`     | Для закрытых — итог, для активных — «пока что»         |
+| Time         | `start_ts`        | For active ones also "lasts N" from `duration_ms`      |
+| Severity     | `severity`        | Color and icon, see the table below                    |
+| Type         | `alarm_type`      |                                                        |
+| Message      | `details.message` | Can be `null`, then show `alarm_type`                  |
+| Device       | `originator_name` | A link by `originator`                                 |
+| Room         | `room_number`     | Can be `null` (a device without a room)                |
+| Status       | `status`          | Four values, see below                                 |
+| Assignee     | `assignee`        | An object `{id, email}` or `null`                      |
+| Duration     | `duration_ms`     | Final for cleared alarms, "so far" for active ones     |
 
-`duration_ms` считает сервер: для закрытых это `clear_ts − start_ts`, для активных —
-`end_ts − start_ts`. Для активной аварии `end_ts` — время последнего прохода вычислителя, на
-котором условие ещё выполнялось, то есть «длительность» подросла до последней проверки, а не до
-«сейчас». Если нужен живой счётчик — считайте от `start_ts` до текущего времени сами.
+`duration_ms` is computed by the server: `clear_ts − start_ts` for cleared alarms,
+`end_ts − start_ts` for active ones. For an active alarm `end_ts` is the time of the last evaluator pass on
+which the condition still held, so the "duration" has grown up to the last check, not up to
+"now". If you need a live counter, count from `start_ts` to the current time yourself.
 
-Severity и статусы:
+Severity and statuses:
 
-| Severity        | Вес | Предлагаемый цвет | Иконка в Telegram |
+| Severity        | Weight | Suggested color | Icon in Telegram |
 | --------------- | --- | ----------------- | ----------------- |
-| `CRITICAL`      | 1   | красный           | 🔴                |
-| `MAJOR`         | 2   | оранжевый         | 🟠                |
-| `MINOR`         | 3   | жёлтый            | 🟡                |
-| `WARNING`       | 4   | синий             | 🔵                |
-| `INDETERMINATE` | 5   | серый             | ⚪                |
+| `CRITICAL`      | 1   | red               | 🔴                |
+| `MAJOR`         | 2   | orange            | 🟠                |
+| `MINOR`         | 3   | yellow            | 🟡                |
+| `WARNING`       | 4   | blue              | 🔵                |
+| `INDETERMINATE` | 5   | grey              | ⚪                |
 
-| `status`        | Смысл                               | Подсказка в UI                  |
+| `status`        | Meaning                             | UI hint                         |
 | --------------- | ----------------------------------- | ------------------------------- |
-| `ACTIVE_UNACK`  | Активна, никто не отреагировал      | Выделять, это главное состояние |
-| `ACTIVE_ACK`    | Активна, но квитирована             | «В работе»                      |
-| `CLEARED_UNACK` | Закончилась, но никто не квитировал | Бывает: авария закрылась сама   |
-| `CLEARED_ACK`   | Закончилась и квитирована           | Обычная строка журнала          |
+| `ACTIVE_UNACK`  | Active, nobody has reacted          | Highlight, this is the main state |
+| `ACTIVE_ACK`    | Active, but acknowledged            | "In progress"                   |
+| `CLEARED_UNACK` | Over, but nobody acknowledged it    | Happens: the alarm cleared itself |
+| `CLEARED_ACK`   | Over and acknowledged               | A regular journal row           |
 
-#### Сортировка по severity — только на клиенте
+#### Sorting by severity: on the client only
 
-`sort_by=severity` сортирует **по алфавиту**: `CRITICAL`, `INDETERMINATE`, `MAJOR`, `MINOR`,
-`WARNING`. Это не порядок важности. Если нужна сортировка по важности — забирайте страницу и
-сортируйте по весу из таблицы выше:
+`sort_by=severity` sorts **alphabetically**: `CRITICAL`, `INDETERMINATE`, `MAJOR`, `MINOR`,
+`WARNING`. This is not the order of importance. If you need sorting by importance, fetch the page and
+sort by the weight from the table above:
 
 ```ts
 const WEIGHT = {
@@ -318,10 +318,10 @@ const WEIGHT = {
 rows.sort((a, b) => WEIGHT[a.severity] - WEIGHT[b.severity]);
 ```
 
-Либо вообще не предлагайте сортировку по этой колонке, а дайте фильтр по severity — он работает
-на сервере и не ломается на пагинации.
+Or do not offer sorting by this column at all and give a severity filter instead: it works
+on the server and does not break with pagination.
 
-#### Справочник типов для фильтра
+#### Type list for the filter
 
 ```http
 GET /api/v1/alarms/types/
@@ -331,23 +331,23 @@ GET /api/v1/alarms/types/
 { "results": ["Device Offline", "Gateway Offline", "High Temperature"] }
 ```
 
-Это типы, которые **уже встречались** у тенанта, а не типы из правил профилей. На свежей
-инсталляции список пустой — фильтр по типу в этом случае лучше скрыть или оставить свободный ввод.
-Типы содержат пробелы, в query-строку их нужно кодировать (`URLSearchParams` сделает сам).
+These are the types that **have already occurred** for the tenant, not the types from the profile rules. On a fresh
+installation the list is empty; in that case hide the type filter or leave free input.
+Types contain spaces and must be encoded in the query string (`URLSearchParams` does it by itself).
 
-#### Пустые состояния
+#### Empty states
 
-| Ситуация                       | Что показать                                                                                                                                 |
+| Situation                      | What to show                                                                                                                                 |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `count: 0` при `status=ACTIVE` | «Активных аварий нет» — это хорошая новость, не ошибка                                                                                       |
-| `count: 0` с фильтрами         | «Ничего не найдено» + кнопка сброса фильтров                                                                                                 |
-| `types/` пусто и журнал пуст   | «Аварий ещё не было». Если у тенанта нет правил, добавьте подсказку со ссылкой на конструктор правил — без правил аварии не появятся никогда |
+| `count: 0` with `status=ACTIVE` | "No active alarms": this is good news, not an error                                                                                         |
+| `count: 0` with filters        | "Nothing found" + a button to reset the filters                                                                                              |
+| `types/` and the journal are empty | "There have been no alarms yet". If the tenant has no rules, add a hint with a link to the rule builder: without rules alarms never appear |
 
-### 3.2. Живые обновления (WebSocket)
+### 3.2. Live updates (WebSocket)
 
-Таблицу аварий не нужно опрашивать по таймеру: есть стрим `alarms` в общем v2-демультиплексоре.
+The alarm table does not need polling: there is an `alarms` stream in the shared v2 demultiplexer.
 
-#### Подключение
+#### Connection
 
 ```ts
 const socket = new WebSocket(
@@ -355,13 +355,13 @@ const socket = new WebSocket(
 );
 ```
 
-Токен передаётся **в query-строке**, заголовки в браузерном WebSocket недоступны. Неверный или
-просроченный токен — сервер закрывает соединение с кодом **4001**: это сигнал обновить токен и
-переподключиться, а не повторять подключение в цикле.
+The token is passed **in the query string**, a browser WebSocket has no access to headers. With an invalid or
+expired token the server closes the connection with code **4001**: it is a signal to refresh the token and
+reconnect, not to retry the connection in a loop.
 
-#### Подписка
+#### Subscription
 
-Каждое сообщение адресуется стриму:
+Each message is addressed to a stream:
 
 ```json
 {
@@ -379,21 +379,21 @@ const socket = new WebSocket(
 }
 ```
 
-- `request_id` — ваш произвольный идентификатор, он вернётся в каждом ответе по этой подписке;
-- `query_params` — те же фильтры, что в REST, но **списки передаются массивами**
-  (`"severity": ["MAJOR"]`, строка вызовет ошибку валидации);
-- если `status` не передан, стрим отдаёт **только активные** — для журнала задавайте его явно;
-- `action: "list"` — то же самое, но разово, без подписки;
-- `action: "list_unsubscribe"` с тем же `request_id` — отписка.
+- `request_id` is any identifier of yours, it comes back in every reply to this subscription;
+- `query_params` are the same filters as in REST, but **lists are passed as arrays**
+  (`"severity": ["MAJOR"]`, a string causes a validation error);
+- if `status` is not sent, the stream returns **only active ones**; for the journal set it explicitly;
+- `action: "list"` is the same but once, without a subscription;
+- `action: "list_unsubscribe"` with the same `request_id` unsubscribes.
 
-#### Ответ
+#### Reply
 
 ```jsonc
 {
   "stream": "alarms",
   "payload": {
     "errors": [],
-    "data": { "count": 3, "results": [/* те же объекты аварий */] },
+    "data": { "count": 3, "results": [/* the same alarm objects */] },
     "action": "list_subscribe",
     "response_status": 200,
     "request_id": 42
@@ -401,34 +401,34 @@ const socket = new WebSocket(
 }
 ```
 
-Приходит сразу после подписки и затем при каждом изменении — сервер присылает **всю страницу**
-заново, с вашими фильтрами и `request_id`. Отдельных событий «авария создана/изменена» нет:
-заменяйте весь список целиком.
+It comes right after the subscription and then on every change: the server sends **the whole page**
+again, with your filters and `request_id`. There are no separate "alarm created/changed" events:
+replace the whole list.
 
-Ошибка в `query_params` придёт так же, но с `response_status: 400` и заполненным `errors`.
+An error in `query_params` comes the same way, but with `response_status: 400` and a filled `errors`.
 
-#### Когда обновление приходит, а когда нет
+#### When an update comes and when it does not
 
-| Приходит                                                                         | Не приходит                                      |
+| Comes                                                                            | Does not come                                    |
 | -------------------------------------------------------------------------------- | ------------------------------------------------ |
-| Авария создана                                                                   | Сдвиг `end_ts` на очередном проходе вычислителя  |
-| Severity эскалирована                                                            | Обновление `details.message` без смены состояния |
-| Авария снята (сама или вручную)                                                  | Новый комментарий                                |
-| `ack`, `clear`, `assign`, удаление, массовые действия — чьи угодно, включая ваши |                                                  |
+| An alarm is created                                                              | A shift of `end_ts` on the next evaluator pass   |
+| Severity is escalated                                                            | An update of `details.message` without a state change |
+| An alarm is cleared (by itself or manually)                                      | A new comment                                    |
+| `ack`, `clear`, `assign`, deletion, bulk actions: anyone's, including yours      |                                                  |
 
-Отсюда два следствия: «длительность» в таблице не тикает сама (3.1), а комментарии в
-открытой карточке нужно перезапрашивать после своих действий.
+Two consequences: the "duration" in the table does not tick by itself (3.1), and comments in
+an open card have to be requested again after your actions.
 
-#### Одна подписка на соединение
+#### One subscription per connection
 
-`list_unsubscribe` выводит соединение из группы тенанта целиком — обновления перестанут приходить
-**всем** подпискам `alarms` этого сокета. Поэтому:
+`list_unsubscribe` removes the connection from the tenant's group entirely, so updates stop coming
+to **all** `alarms` subscriptions of this socket. Therefore:
 
-- держите одну подписку `alarms` на соединение;
-- при смене фильтров делайте `list_unsubscribe` → `list_subscribe` с новыми `query_params`;
-- не подписывайтесь второй раз на тот же стрим из другого компонента — выносите подписку в стор.
+- keep one `alarms` subscription per connection;
+- when the filters change, do `list_unsubscribe` → `list_subscribe` with the new `query_params`;
+- do not subscribe to the same stream again from another component, move the subscription to a store.
 
-#### Каркас клиента
+#### Client skeleton
 
 ```ts
 type AlarmPage = { count: number; results: Alarm[] };
@@ -465,66 +465,66 @@ export function subscribeAlarms(
 }
 ```
 
-При реконнекте подписку нужно оформить заново — сервер ничего не помнит о прошлом соединении.
-Страницу на время разрыва лучше один раз дотянуть через REST, чтобы не показывать устаревшие данные.
+After a reconnect the subscription has to be made again: the server remembers nothing about the previous connection.
+It is better to fetch the page once over REST for the time of the break, so as not to show stale data.
 
-#### UUID во WebSocket приходят без дефисов
+#### UUIDs come without dashes over WebSocket
 
-Особенность всех v2-стримов: внешние ключи `tenant`, `originator`, `room` сериализуются как
-32 hex-символа **без дефисов** (`"28c81921f78e486487d2cec674f19d1c"`), тогда как `id`,
-`assignee.id` и `propagate_entity_ids` — в обычном виде с дефисами. В REST все UUID с дефисами.
+A quirk of all v2 streams: the foreign keys `tenant`, `originator`, `room` are serialized as
+32 hex characters **without dashes** (`"28c81921f78e486487d2cec674f19d1c"`), while `id`,
+`assignee.id` and `propagate_entity_ids` have the usual form with dashes. In REST all UUIDs have dashes.
 
-Если сравниваете id (например, «это авария открытого устройства?») — нормализуйте:
+If you compare ids (for example, "is this an alarm of the open device?"), normalize them:
 
 ```ts
 const sameId = (a: string, b: string) =>
   a.replace(/-/g, "") === b.replace(/-/g, "");
 ```
 
-### 3.3. Карточка и действия
+### 3.3. Card and actions
 
 ```http
 GET /api/v1/alarms/<id>/
 ```
 
-Возвращает тот же объект, что в списке. Чужая авария или неверный id — `404`.
+Returns the same object as in the list. An alarm of another tenant or a wrong id gives `404`.
 
-#### Действия
+#### Actions
 
-| Кнопка           | Запрос                     | Тело                        | Что меняется                                                                           |
+| Button           | Request                    | Body                        | What changes                                                                           |
 | ---------------- | -------------------------- | --------------------------- | -------------------------------------------------------------------------------------- |
-| Квитировать      | `POST alarms/<id>/ack/`    | —                           | `acknowledged: true`, `ack_ts`, `SYSTEM`-комментарий. Повторный вызов ничего не делает |
-| Закрыть          | `POST alarms/<id>/clear/`  | —                           | `cleared: true`, `clear_ts`, `SYSTEM`-комментарий «Cleared manually»                   |
-| Назначить        | `POST alarms/<id>/assign/` | `{"assignee": "<user_id>"}` | `assignee`, `assign_ts`                                                                |
-| Снять назначение | `POST alarms/<id>/assign/` | `{"assignee": null}`        | `assignee: null`, `assign_ts: null`                                                    |
-| Удалить          | `DELETE alarms/<id>/`      | —                           | `204`, авария и её комментарии исчезают навсегда                                       |
+| Acknowledge      | `POST alarms/<id>/ack/`    | —                           | `acknowledged: true`, `ack_ts`, a `SYSTEM` comment. A repeated call does nothing       |
+| Clear            | `POST alarms/<id>/clear/`  | —                           | `cleared: true`, `clear_ts`, a `SYSTEM` comment "Cleared manually"                     |
+| Assign           | `POST alarms/<id>/assign/` | `{"assignee": "<user_id>"}` | `assignee`, `assign_ts`                                                                |
+| Unassign         | `POST alarms/<id>/assign/` | `{"assignee": null}`        | `assignee: null`, `assign_ts: null`                                                    |
+| Delete           | `DELETE alarms/<id>/`      | —                           | `204`, the alarm and its comments disappear forever                                    |
 
-Все, кроме удаления, возвращают обновлённый объект аварии — обновляйте карточку из ответа.
+All except deletion return the updated alarm object: update the card from the response.
 
-Нюансы для UI:
+Details for the UI:
 
-- **Закрывать вручную стоит только после устранения причины.** Если условие правила всё ещё
-  выполняется, вычислитель создаст новую аварию в течение ближайших ~30 секунд. То же с удалением.
-  Разумно показывать подтверждение с этим предупреждением.
-- **Исполнитель** должен быть активным пользователем того же тенанта, иначе `404`. Список для
-  выпадающего меню берите из `GET /api/v1/users/users/`.
-- **Удаление** стирает инцидент из журнала. Для истории правильнее «Закрыть».
-- Квитирование и закрытие — независимые оси: закрытую аварию можно квитировать, и наоборот.
+- **Clear manually only after the cause is removed.** If the rule's condition still
+  holds, the evaluator creates a new alarm within the next ~30 seconds. The same goes for deletion.
+  It makes sense to show a confirmation with this warning.
+- **The assignee** must be an active user of the same tenant, otherwise `404`. Take the list for the
+  dropdown from `GET /api/v1/users/users/`.
+- **Deletion** erases the incident from the journal. For the history "Clear" is the right choice.
+- Acknowledgement and clearing are independent axes: a cleared alarm can be acknowledged, and vice versa.
 
-#### Комментарии
+#### Comments
 
 ```http
 GET /api/v1/alarms/<id>/comments/
 ```
 
-Массив **без пагинации**, новые сверху:
+An array **without pagination**, newest first:
 
 ```json
 [
   {
     "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
     "alarm_comment_type": "OTHER",
-    "comment": { "text": "Техник выехал, ETA 15 минут" },
+    "comment": { "text": "Technician is on the way, ETA 15 minutes" },
     "user": {
       "id": "5b8f0c0e-7d8f-4a55-9d4e-0f2f6d1f7a10",
       "email": "engineer@hotel.uz"
@@ -544,34 +544,34 @@ GET /api/v1/alarms/<id>/comments/
 ]
 ```
 
-Создать — `POST alarms/<id>/comments/` с `{"text": "..."}` (до 4000 символов), ответ `201`.
-Править — `PUT alarms/<id>/comments/<comment_id>/` с тем же телом, удалять — `DELETE`, `204`.
+Create: `POST alarms/<id>/comments/` with `{"text": "..."}` (up to 4000 characters), response `201`.
+Edit: `PUT alarms/<id>/comments/<comment_id>/` with the same body, delete: `DELETE`, `204`.
 
-**Два типа записей рендерятся по-разному.** `OTHER` — реплика человека. `SYSTEM` — системная
-запись о событии жизненного цикла; её нельзя править и удалять (сервер ответит `403`), и показывать
-её лучше как событие в таймлайне, а не как сообщение:
+**The two types of records are rendered differently.** `OTHER` is a person's message. `SYSTEM` is a system
+record of a lifecycle event; it cannot be edited or deleted (the server answers `403`), and it is better
+shown as an event in a timeline than as a message:
 
-| `comment.subtype`  | Дополнительные поля | Что показать                                                                    |
+| `comment.subtype`  | Extra fields        | What to show                                                                    |
 | ------------------ | ------------------- | ------------------------------------------------------------------------------- |
-| `SEVERITY_CHANGED` | `from`, `to`        | «Severity повышена: MINOR → MAJOR»                                              |
-| `ACKNOWLEDGED`     | —                   | «Квитировано, <email>»                                                          |
-| `CLEARED`          | —                   | «Закрыто» (текст `Alarm cleared` — автоматически, `Cleared manually` — вручную) |
-| `ASSIGNED`         | `assignee`          | «Назначено на <email>»                                                          |
-| `UNASSIGNED`       | `assignee: null`    | «Назначение снято»                                                              |
+| `SEVERITY_CHANGED` | `from`, `to`        | "Severity raised: MINOR → MAJOR"                                                |
+| `ACKNOWLEDGED`     | —                   | "Acknowledged, <email>"                                                         |
+| `CLEARED`          | —                   | "Cleared" (the text `Alarm cleared` means automatically, `Cleared manually` manually) |
+| `ASSIGNED`         | `assignee`          | "Assigned to <email>"                                                           |
+| `UNASSIGNED`       | `assignee: null`    | "Unassigned"                                                                    |
 
-У `SYSTEM`-записей вычислителя `user` равен `null` — это сделал сервер, а не человек.
+`SYSTEM` records of the evaluator have `user` equal to `null`: the server did it, not a person.
 
-У своего `OTHER`-комментария после правки в `comment` появляются `edited: true` и `edited_at` —
-удобно подписать «изменено».
+After an edit your own `OTHER` comment gets `edited: true` and `edited_at` in `comment`,
+handy for an "edited" label.
 
-Ошибки правки:
+Edit errors:
 
-| Ответ                                                    | Причина                          |
+| Response                                                 | Reason                           |
 | -------------------------------------------------------- | -------------------------------- |
-| `403 {"detail": "System comments are read-only."}`       | Пытаетесь править `SYSTEM`       |
-| `403 {"detail": "You can only edit your own comments."}` | Комментарий другого пользователя |
+| `403 {"detail": "System comments are read-only."}`       | You are trying to edit a `SYSTEM` one |
+| `403 {"detail": "You can only edit your own comments."}` | Another user's comment           |
 
-#### Массовые действия
+#### Bulk actions
 
 ```http
 POST /api/v1/alarms/bulk/ack/
@@ -584,12 +584,12 @@ Content-Type: application/json
 { "updated": 1, "requested": 2 }
 ```
 
-От 1 до 500 id за вызов (`ids` больше 500 → `400`). `updated` — сколько строк реально изменилось:
-уже квитированные (для `bulk/ack/`), уже закрытые (для `bulk/clear/`), несуществующие и чужие id
-пропускаются молча. Показывайте разницу честно: «Квитировано 1 из 2 — остальные уже были
-квитированы».
+From 1 to 500 ids per call (more than 500 `ids` → `400`). `updated` is how many rows actually changed:
+already acknowledged ones (for `bulk/ack/`), already cleared ones (for `bulk/clear/`), missing ids and those of other tenants
+are silently skipped. Show the difference honestly: "Acknowledged 1 of 2, the rest were already
+acknowledged".
 
-### 3.4. Счётчики для дашборда
+### 3.4. Counters for the dashboard
 
 ```http
 GET /api/v1/alarms/summary/?date_from=2026-09-01T00:00:00Z&date_to=2026-09-14T23:59:59Z
@@ -609,31 +609,31 @@ GET /api/v1/alarms/summary/?date_from=2026-09-01T00:00:00Z&date_to=2026-09-14T23
 }
 ```
 
-- параметры — `date_from`, `date_to` (по `start_ts`) и `status`; без них — за всё время;
-- `active` — незакрытые в этой же выборке, `unacknowledged` — незакрытые и неквитированные;
-- `by_severity` и `by_type` отсортированы по убыванию количества, severity в порядке важности
-  **не** отсортированы — сортируйте по весу сами;
-- severity или тип без аварий в ключах отсутствует: рисуя легенду из пяти severity, подставляйте
-  `0` для отсутствующих.
+- the parameters are `date_from`, `date_to` (by `start_ts`) and `status`; without them, for all time;
+- `active` is the uncleared ones in the same selection, `unacknowledged` the uncleared and unacknowledged ones;
+- `by_severity` and `by_type` are sorted by descending count, severities are **not** in the order of
+  importance: sort by weight yourself;
+- a severity or type without alarms is missing from the keys: when drawing a legend of five severities, substitute
+  `0` for the missing ones.
 
-Плашка «Активные аварии» на дашборде обновляется тем же WS-стримом: подпишитесь с
-`{"status": "ACTIVE", "size": 1}` и используйте `count` из `data`, не вытягивая строки.
+The "Active alarms" tile on the dashboard is updated by the same WS stream: subscribe with
+`{"status": "ACTIVE", "size": 1}` and use `count` from `data` without fetching the rows.
 
 ---
 
-## 4. Конструктор правил
+## 4. Rule builder
 
-У правил свой CRUD: правило — отдельная сущность с FK на профиль устройства, действует на все
-активные устройства этого профиля. Условия внутри правила описаны в формате ThingsBoard, поля в
-**camelCase** — в отличие от конверта (`device_profile`, `enabled`) и остального API, где
+Rules have their own CRUD: a rule is a separate entity with an FK to a device profile, it applies to all
+active devices of this profile. The conditions inside a rule use the ThingsBoard format, with fields in
+**camelCase**, unlike the envelope (`device_profile`, `enabled`) and the rest of the API, where
 snake_case.
 
-Семантика (что такое `DURATION`, как считается расписание, в каком порядке перебираются severity)
-— в [`alarms.md` §4–5](alarms.md#4-rule-format). Здесь — что показывать в форме.
+The semantics (what `DURATION` is, how the schedule is computed, in what order severities are tried)
+are in [`alarms.md` §4–5](alarms.md#4-rule-format). Here is what to show in the form.
 
-### 4.1. Где лежат правила
+### 4.1. Where the rules are
 
-У каждого правила своя строка и свой адрес — профиль пересохранять не нужно.
+Each rule has its own row and its own address, the profile does not have to be saved again.
 
 ```http
 GET /api/v1/alarms/rules/?device_profile=<profile_id>
@@ -662,38 +662,38 @@ GET /api/v1/alarms/rules/?device_profile=<profile_id>
 }
 ```
 
-Тело правила — это объект ThingsBoard (camelCase) плюс конверт GRMS (snake_case):
-`device_profile`, `enabled`, и в ответах `id`, `device_profile_name`, `created_at`, `updated_at`.
-Смешение регистров умышленное: так рецепт из документации или экспорт из TB вставляется в тело
-без переделки.
+The rule body is a ThingsBoard object (camelCase) plus the GRMS envelope (snake_case):
+`device_profile`, `enabled`, and in responses `id`, `device_profile_name`, `created_at`, `updated_at`.
+The mix of cases is intentional: a recipe from the documentation or an export from TB goes into the body
+without changes.
 
-Фильтры списка: `device_profile`, `alarm_type` (повторяемый), `enabled`, `search_value`,
-`sort_by` (`alarm_type`, `created_at`, с `-`), `page`, `size` (по умолчанию 50).
+List filters: `device_profile`, `alarm_type` (repeatable), `enabled`, `search_value`,
+`sort_by` (`alarm_type`, `created_at`, with `-`), `page`, `size` (default 50).
 
-У нового тенанта правил нет вообще — список пустой, пока пользователь их не создаст. Профили для
-выбора: `GET /api/v1/main/device-profile/`.
+A new tenant has no rules at all: the list is empty until the user creates them. Profiles to
+choose from: `GET /api/v1/main/device-profile/`.
 
-### 4.2. Создание, изменение, удаление
+### 4.2. Creating, changing, deleting
 
 ```http
-POST /api/v1/alarms/rules/            → 201, созданное правило
-PUT  /api/v1/alarms/rules/<id>/       → 200, изменённое правило
+POST /api/v1/alarms/rules/            → 201, the created rule
+PUT  /api/v1/alarms/rules/<id>/       → 200, the changed rule
 DELETE /api/v1/alarms/rules/<id>/     → 204
 ```
 
-Что важно для формы:
+What matters for the form:
 
-1. **`PUT` частичный.** Отправляйте только изменённое. Выключить правило — `{"enabled": false}`,
-   пересылать условия не нужно.
-2. **`device_profile` обязателен при создании** и задаёт тенанта правила: поле `tenant` в теле
-   не принимается.
-3. **`alarmType` уникален внутри профиля.** Второе правило того же типа на том же профиле — `400`
-   с ошибкой в `alarmType`. На другом профиле тот же тип допустим.
-4. **Ответ нормализован.** Сервер дописывает значения по умолчанию (`spec: {"type": "SIMPLE"}`,
-   `ignoreCase: false`, `inherit: false`, `timezone: "UTC"`, `propagate*: false`), поэтому
-   перечитывайте форму из ответа — иначе следующее сохранение уйдёт с «вашей» версией правила.
-5. **Удаление не трогает журнал.** Аварии, поднятые этим правилом, остаются; но их больше никто
-   не снимет автоматически, поэтому предложите закрыть их через `bulk/clear/`.
+1. **`PUT` is partial.** Send only what changed. To turn a rule off: `{"enabled": false}`,
+   no need to send the conditions again.
+2. **`device_profile` is required on creation** and defines the tenant of the rule: a `tenant` field in the body
+   is not accepted.
+3. **`alarmType` is unique within the profile.** A second rule of the same type on the same profile is a `400`
+   with an error in `alarmType`. On another profile the same type is allowed.
+4. **The response is normalized.** The server fills in the defaults (`spec: {"type": "SIMPLE"}`,
+   `ignoreCase: false`, `inherit: false`, `timezone: "UTC"`, `propagate*: false`), so
+   reload the form from the response, otherwise the next save goes with "your" version of the rule.
+5. **Deletion does not touch the journal.** Alarms raised by this rule stay, but nobody
+   clears them automatically any more, so offer to clear them with `bulk/clear/`.
 
 ```ts
 const created = await api.post("alarms/rules/", { device_profile: profileId, ...rule });
@@ -701,26 +701,26 @@ await api.put(`alarms/rules/${created.id}/`, { enabled: false });
 await api.delete(`alarms/rules/${created.id}/`);
 ```
 
-**Сохранить весь редактор разом** — `POST /api/v1/alarms/rules/bulk/`:
+**Saving the whole editor at once**: `POST /api/v1/alarms/rules/bulk/`:
 
 ```json
 {"device_profile": "7c1e2a8e-3b0f-4a8e-9f0d-51b7e0c7a4d2", "alarms": [{"alarmType": "Device Offline", "createRules": {}}]}
 ```
 
-Сопоставление по `alarmType`: правило из массива обновляет существующее того же типа (id и
-история сохраняются), новые типы создаются, **отсутствующие в массиве удаляются**. Пустой массив
-очищает все правила профиля. Ответ `200` — итоговый список правил профиля.
+Matching is by `alarmType`: a rule from the array updates the existing one of the same type (the id and
+history are kept), new types are created, **those missing from the array are deleted**. An empty array
+clears all rules of the profile. The `200` response is the final list of the profile's rules.
 
-Это же путь импорта: массив `alarms` имеет точно тот формат, который экспортирует профиль
-ThingsBoard.
+This is also the import path: the `alarms` array has exactly the format exported by a ThingsBoard
+profile.
 
-Изменения подхватываются вычислителем на следующем проходе — до 30 секунд, никаких
-дополнительных действий не нужно.
+The evaluator picks up the changes on its next pass, within 30 seconds, no
+extra steps are needed.
 
-### 4.3. Каталог ключей
+### 4.3. Key catalog
 
-Поле ключа в условии — не свободный ввод: опечатка даёт правило, которое никогда не сработает,
-и никакой ошибки при этом не будет. Поэтому ключи выбираются из каталога:
+The key field in a condition is not free input: a typo gives a rule that never fires,
+and there is no error at all. So keys are chosen from the catalog:
 
 ```http
 GET /api/v1/alarms/available-keys/?search_value=temp
@@ -749,59 +749,59 @@ GET /api/v1/alarms/available-keys/?search_value=temp
 }
 ```
 
-- `timeseries` — ключи телеметрии, которые реально присылали устройства тенанта → `key.type: "TIME_SERIES"`;
-- `attributes` — серверные атрибуты устройств → `key.type: "ATTRIBUTE"`;
-- `entity_fields` — фиксированный белый список полей устройства и его номера → `key.type: "ENTITY_FIELD"`;
-- `search_value` фильтрует первые два списка (подстрока, без учёта регистра);
-- ответ **кешируется на 5 минут**: ключ, появившийся только что, в каталоге будет с задержкой.
-  Стоит разрешить ручной ввод как резерв, но с предупреждением.
+- `timeseries`: telemetry keys that the tenant's devices have actually sent → `key.type: "TIME_SERIES"`;
+- `attributes`: server attributes of devices → `key.type: "ATTRIBUTE"`;
+- `entity_fields`: a fixed whitelist of fields of the device and its room → `key.type: "ENTITY_FIELD"`;
+- `search_value` filters the first two lists (substring, case-insensitive);
+- the response is **cached for 5 minutes**: a key that has just appeared shows up in the catalog with a delay.
+  It is worth allowing manual input as a fallback, but with a warning.
 
-### 4.4. Структура правила и поля формы
+### 4.4. Rule structure and form fields
 
-Одно правило (`DeviceProfileAlarm`) — одна «карточка» в редакторе:
+One rule (`DeviceProfileAlarm`) is one "card" in the editor:
 
-| Поле JSON                                                                      | Контрол                                                                      | Обязательность   |
+| JSON field                                                                     | Control                                                                      | Required         |
 | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- | ---------------- |
-| `alarmType` | Текст, до 255 символов. Уникален внутри профиля | да |
-| `id` | Только чтение: UUID правила. В теле запроса игнорируется | — |
-| `createRules`                                                                  | Объект `severity → правило`. В UI — вкладки или список блоков по severity    | да, минимум один |
-| `clearRule`                                                                    | Такой же блок, но без `alarmDetails`                                         | нет              |
-| `propagate`, `propagateRelationTypes`, `propagateToOwner`, `propagateToTenant` | Чекбоксы + список типов связей | нет |
-| `device_profile` | Селектор профиля | да при создании |
-| `enabled` | Переключатель «правило включено» | нет, по умолчанию `true` |
+| `alarmType` | Text, up to 255 characters. Unique within the profile | yes |
+| `id` | Read-only: the rule UUID. Ignored in the request body | — |
+| `createRules`                                                                  | An object `severity → rule`. In the UI, tabs or a list of blocks by severity | yes, at least one |
+| `clearRule`                                                                    | The same block, but without `alarmDetails`                                   | no               |
+| `propagate`, `propagateRelationTypes`, `propagateToOwner`, `propagateToTenant` | Checkboxes + a list of relation types | no |
+| `device_profile` | Profile selector | yes on creation |
+| `enabled` | "Rule enabled" switch | no, default `true` |
 
-Блок одной severity (`AlarmRule`):
+The block of one severity (`AlarmRule`):
 
-| Поле JSON             | Контрол                                                             |
+| JSON field            | Control                                                             |
 | --------------------- | ------------------------------------------------------------------- |
-| `condition.condition` | Список фильтров (AND между ними), минимум один                      |
-| `condition.spec`      | Селектор «сработать сразу / держится N времени / N проверок подряд» |
-| `schedule`            | Селектор «всегда / окно / по дням»                                  |
-| `alarmDetails`        | Текст шаблона сообщения с подстановками                             |
-| `dashboardId`         | Не используется, не показывайте                                     |
+| `condition.condition` | A list of filters (AND between them), at least one                  |
+| `condition.spec`      | Selector "fire at once / holds for a time N / N checks in a row"    |
+| `schedule`            | Selector "always / window / by day"                                 |
+| `alarmDetails`        | Text of the message template with substitutions                     |
+| `dashboardId`         | Not used, do not show it                                            |
 
-Дерево целиком:
+The whole tree:
 
 ```text
-правило (alarmType)
+rule (alarmType)
 ├── createRules
 │   └── CRITICAL | MAJOR | MINOR | WARNING | INDETERMINATE
 │       ├── condition
-│       │   ├── condition[]        ← фильтры, объединяются через AND
+│       │   ├── condition[]        ← filters, combined with AND
 │       │   │   ├── key {type, key}
 │       │   │   ├── valueType
-│       │   │   ├── value          ← только для key.type = CONSTANT
+│       │   │   ├── value          ← only for key.type = CONSTANT
 │       │   │   └── predicate      ← NUMERIC | BOOLEAN | STRING | COMPLEX
 │       │   └── spec               ← SIMPLE | DURATION | REPEATING
 │       ├── schedule               ← ANY_TIME | SPECIFIC_TIME | CUSTOM
 │       └── alarmDetails
-├── clearRule                      ← та же структура
+├── clearRule                      ← the same structure
 └── propagate*
 ```
 
-### 4.5. Редактор фильтра
+### 4.5. Filter editor
 
-Фильтр — «значение ключа» + «условие на него»:
+A filter is a "key value" + a "condition on it":
 
 ```json
 {
@@ -815,34 +815,34 @@ GET /api/v1/alarms/available-keys/?search_value=temp
 }
 ```
 
-**Шаг 1 — ключ.** Селектор источника (`TIME_SERIES`, `ATTRIBUTE`, `ENTITY_FIELD`, `CONSTANT`) и
-селектор имени из каталога. Для `CONSTANT` имя не нужно, но обязательно поле `value` с литералом.
+**Step 1: the key.** A source selector (`TIME_SERIES`, `ATTRIBUTE`, `ENTITY_FIELD`, `CONSTANT`) and
+a name selector from the catalog. `CONSTANT` needs no name, but the `value` field with a literal is required.
 
-**Шаг 2 — тип значения (`valueType`).** Определяет и то, как сервер прочитает значение, и то,
-какой предикат допустим. Жёсткая связка, её проверяет валидатор:
+**Step 2: the value type (`valueType`).** It defines both how the server reads the value and
+which predicate is allowed. The link is strict, the validator checks it:
 
-| `valueType` | Разрешённый `predicate.type` | Когда выбирать                                   |
+| `valueType` | Allowed `predicate.type`     | When to choose                                   |
 | ----------- | ---------------------------- | ------------------------------------------------ |
-| `NUMERIC`   | `NUMERIC`                    | Числа: температура, уставка, влажность           |
-| `BOOLEAN`   | `BOOLEAN`                    | Флаги: `active`, `notifyOnOffline`, `is_gateway` |
-| `STRING`    | `STRING`                     | Текст: имя, номер комнаты, версия прошивки       |
-| `DATE_TIME` | `NUMERIC`                    | Метки времени (Unix-мс), сравниваются как числа  |
+| `NUMERIC`   | `NUMERIC`                    | Numbers: temperature, setpoint, humidity         |
+| `BOOLEAN`   | `BOOLEAN`                    | Flags: `active`, `notifyOnOffline`, `is_gateway` |
+| `STRING`    | `STRING`                     | Text: name, room number, firmware version        |
+| `DATE_TIME` | `NUMERIC`                    | Timestamps (Unix ms), compared as numbers        |
 
-Подсказка для формы: при смене `valueType` сбрасывайте `predicate` целиком — операции у типов
-разные.
+A hint for the form: when `valueType` changes, reset the whole `predicate`: the types have different
+operations.
 
-**Шаг 3 — предикат.** Операции по типам:
+**Step 3: the predicate.** Operations by type:
 
-| Тип       | Операции                                                                                     | Дополнительно                                                                               |
+| Type      | Operations                                                                                   | Extra                                                                                       |
 | --------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `NUMERIC` | `EQUAL`, `NOT_EQUAL`, `GREATER`, `LESS`, `GREATER_OR_EQUAL`, `LESS_OR_EQUAL`                 |                                                                                             |
-| `BOOLEAN` | `EQUAL`, `NOT_EQUAL`                                                                         | Значение — переключатель `true`/`false`                                                     |
-| `STRING`  | `EQUAL`, `NOT_EQUAL`, `STARTS_WITH`, `ENDS_WITH`, `CONTAINS`, `NOT_CONTAINS`, `IN`, `NOT_IN` | Чекбокс `ignoreCase`; для `IN`/`NOT_IN` — список значений (массив или строка через запятую) |
-| `COMPLEX` | `AND`, `OR` над вложенными предикатами                                                       | Глубина вложенности **не больше 5**                                                         |
+| `BOOLEAN` | `EQUAL`, `NOT_EQUAL`                                                                         | The value is a `true`/`false` switch                                                        |
+| `STRING`  | `EQUAL`, `NOT_EQUAL`, `STARTS_WITH`, `ENDS_WITH`, `CONTAINS`, `NOT_CONTAINS`, `IN`, `NOT_IN` | An `ignoreCase` checkbox; for `IN`/`NOT_IN` a list of values (an array or a comma-separated string) |
+| `COMPLEX` | `AND`, `OR` over nested predicates                                                           | Nesting depth **at most 5**                                                                 |
 
-`COMPLEX` — это «несколько условий на **один и тот же** ключ»: диапазон, набор исключений.
-Условия на разные ключи — это разные фильтры в списке (они и так объединяются через AND). OR
-между разными ключами в этом формате невыразим — нужны два отдельных правила.
+`COMPLEX` means "several conditions on **the same** key": a range, a set of exceptions.
+Conditions on different keys are different filters in the list (they are combined with AND anyway). OR
+between different keys cannot be expressed in this format, two separate rules are needed.
 
 ```json
 {
@@ -859,7 +859,7 @@ GET /api/v1/alarms/available-keys/?search_value=temp
 }
 ```
 
-**Шаг 4 — значение порога.** Это не просто число, а объект:
+**Step 4: the threshold value.** It is not just a number but an object:
 
 ```json
 {
@@ -872,48 +872,48 @@ GET /api/v1/alarms/available-keys/?search_value=temp
 }
 ```
 
-| Поле           | Контрол                                                                                            |
+| Field          | Control                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------- |
-| `defaultValue` | Значение по типу: число / переключатель / текст / список                                           |
-| `dynamicValue` | Необязательный блок «брать из атрибута»: селектор источника + имя атрибута + чекбокс «искать выше» |
+| `defaultValue` | A value by type: number / switch / text / list                                                     |
+| `dynamicValue` | An optional "take from an attribute" block: source selector + attribute name + "look higher" checkbox |
 
-Источники: `CURRENT_DEVICE` (серверный атрибут устройства), `CURRENT_ROOM`
-(`additional_info.attributes` номера), `CURRENT_TENANT` (то же у тенанта). `inherit: true` —
-если атрибута нет, искать выше по цепочке `устройство → номер → тенант`; не нашлось нигде —
-берётся `defaultValue`.
+Sources: `CURRENT_DEVICE` (a server attribute of the device), `CURRENT_ROOM`
+(`additional_info.attributes` of the room), `CURRENT_TENANT` (the same for the tenant). `inherit: true`:
+if there is no attribute, look higher along the chain `device → room → tenant`; if it is found nowhere,
+`defaultValue` is used.
 
-Нужно хотя бы одно из двух: и `defaultValue`, и `dynamicValue` пустые — `400`. В UI это
-формулируется как «Порог» + необязательная галочка «Переопределять на номере/тенанте».
+At least one of the two is needed: both `defaultValue` and `dynamicValue` empty is a `400`. In the UI this
+reads as "Threshold" + an optional checkbox "Override on the room/tenant".
 
-### 4.6. Редактор спецификации
+### 4.6. Spec editor
 
-| `spec.type` | Поля                                                                   | Текст для UI                          |
+| `spec.type` | Fields                                                                 | UI text                               |
 | ----------- | ---------------------------------------------------------------------- | ------------------------------------- |
-| `SIMPLE`    | —                                                                      | «Сработать сразу»                     |
-| `DURATION`  | `unit`: `SECONDS`/`MINUTES`/`HOURS`/`DAYS`, `predicate` — значение > 0 | «Условие держится непрерывно N минут» |
-| `REPEATING` | `predicate` — целое ≥ 1                                                | «Условие выполнено N проверок подряд» |
+| `SIMPLE`    | —                                                                      | "Fire at once"                        |
+| `DURATION`  | `unit`: `SECONDS`/`MINUTES`/`HOURS`/`DAYS`, `predicate`: a value > 0   | "The condition holds continuously for N minutes" |
+| `REPEATING` | `predicate`: an integer ≥ 1                                            | "The condition is met N checks in a row" |
 
 ```jsonc
 {"type": "DURATION", "unit": "MINUTES", "predicate": {"defaultValue": 10}}
 {"type": "REPEATING", "predicate": {"defaultValue": 3}}
 ```
 
-`predicate` здесь — такой же объект значения, как у порога, поэтому длительность тоже можно брать
-из атрибута. В простой форме достаточно `defaultValue`.
+`predicate` here is the same value object as for the threshold, so the duration can also be taken
+from an attribute. In a simple form `defaultValue` is enough.
 
-Что важно объяснить пользователю прямо в форме:
+What is important to explain to the user right in the form:
 
-- проверки идут раз в ~30 секунд, поэтому `REPEATING 3` ≈ «минута подряд», а не «три сообщения
-  от устройства»;
-- одна неудачная проверка сбрасывает и таймер `DURATION`, и счётчик `REPEATING` — условие должно
-  держаться **непрерывно**;
-- у `clearRule` спецификация тоже работает: «снимать только если N минут всё хорошо».
+- checks run about every 30 seconds, so `REPEATING 3` ≈ "a minute in a row", not "three messages
+  from the device";
+- one failed check resets both the `DURATION` timer and the `REPEATING` counter: the condition must
+  hold **continuously**;
+- the spec works for `clearRule` too: "clear only if everything has been fine for N minutes".
 
-### 4.7. Редактор расписания
+### 4.7. Schedule editor
 
-| `schedule.type` | Поля                                                            |
+| `schedule.type` | Fields                                                          |
 | --------------- | --------------------------------------------------------------- |
-| `ANY_TIME`      | — (эквивалент отсутствия `schedule`)                            |
+| `ANY_TIME`      | — (the same as no `schedule`)                                   |
 | `SPECIFIC_TIME` | `timezone`, `daysOfWeek: number[]`, `startsOn`, `endsOn`        |
 | `CUSTOM`        | `timezone`, `items[]`: `{enabled, dayOfWeek, startsOn, endsOn}` |
 
@@ -927,18 +927,18 @@ GET /api/v1/alarms/available-keys/?search_value=temp
 }
 ```
 
-Правила, которые легко забыть:
+Rules that are easy to forget:
 
-- дни недели — **ISO**: понедельник `1` … воскресенье `7`;
-- `startsOn`/`endsOn` — **миллисекунды от полуночи** в указанной таймзоне, диапазон `0…86400000`;
-- `timezone` — IANA-имя (`Asia/Tashkent`); неизвестное значение → `400`. По умолчанию `UTC`,
-  но лучше подставлять зону отеля явно;
-- `startsOn == endsOn` — весь день;
-- `startsOn > endsOn` — окно через полночь (`23:00 → 07:00`). День недели проверяется по
-  **текущему** дню, поэтому для «каждую ночь» перечисляйте все семь дней;
-- в `CUSTOM` день, которого нет в `items`, или с `enabled: false` — правило не действует весь день.
+- days of the week are **ISO**: Monday `1` … Sunday `7`;
+- `startsOn`/`endsOn` are **milliseconds from midnight** in the given time zone, range `0…86400000`;
+- `timezone` is an IANA name (`Asia/Tashkent`); an unknown value → `400`. The default is `UTC`,
+  but it is better to fill in the hotel's zone explicitly;
+- `startsOn == endsOn` is the whole day;
+- `startsOn > endsOn` is a window across midnight (`23:00 → 07:00`). The day of the week is checked against
+  the **current** day, so for "every night" list all seven days;
+- in `CUSTOM`, a day that is missing from `items` or has `enabled: false` means the rule is off all that day.
 
-Конвертация времени:
+Time conversion:
 
 ```ts
 const toMs = (hours: number, minutes = 0) => (hours * 60 + minutes) * 60_000;
@@ -949,13 +949,13 @@ const fromMs = (ms: number) => ({
 // 09:00 → 32400000, 18:00 → 64800000, 23:00 → 82800000, 24:00 → 86400000
 ```
 
-Предупреждение для UI: вне расписания правило не просто «молчит», оно теряет накопленный отсчёт
-`DURATION`. Окно 09:00–18:00 с длительностью 15 минут не сработает на инциденте, начавшемся в 08:55.
+A warning for the UI: outside the schedule the rule is not just "silent", it loses the accumulated
+`DURATION` count. A 09:00–18:00 window with a duration of 15 minutes does not fire on an incident that began at 08:55.
 
-### 4.8. Как показывать ошибки валидации
+### 4.8. How to show validation errors
 
-Сервер возвращает `400`, повторяя **структуру JSON правила**, так что ошибку можно подсветить
-прямо в нужном поле формы. Для одного правила (`POST`/`PUT`) путь начинается сразу с поля:
+The server returns `400` that repeats **the structure of the rule's JSON**, so the error can be highlighted
+right in the form field. For a single rule (`POST`/`PUT`) the path starts with the field:
 
 ```json
 {
@@ -979,44 +979,44 @@ const fromMs = (ms: number) => ({
 }
 ```
 
-Читается так: блок `MAJOR`, фильтр с индексом `1`, поле `predicate`. Пустой объект `{}` —
-валидный элемент массива, индексы сохраняются.
+It reads: block `MAJOR`, the filter with index `1`, field `predicate`. An empty object `{}` is
+a valid array element, the indexes are kept.
 
-В `rules/bulk/` и `rules/preview/` то же самое завёрнуто в `alarms` с индексом правила:
+In `rules/bulk/` and `rules/preview/` the same is wrapped in `alarms` with the rule index:
 
 ```json
 {"alarms": [{}, {"createRules": ["This dictionary may not be empty."]}]}
 ```
 
-Частые сообщения:
+Frequent messages:
 
-| Текст                                                          | Что не так                                |
+| Text                                                           | What is wrong                             |
 | -------------------------------------------------------------- | ----------------------------------------- |
-| `valueType NUMERIC needs NUMERIC predicates, got ['BOOLEAN'].` | `valueType` и `predicate.type` не совпали |
-| `A DURATION needs a positive 'defaultValue'.`                  | Длительность `0` или отрицательная        |
-| `A REPEATING count must be an integer of at least 1.`          | Дробное или нулевое число повторов        |
-| `Either 'defaultValue' or 'dynamicValue' is required.`         | Пустой порог                              |
-| `This dictionary may not be empty.`                            | `createRules` без ни одной severity       |
-| `Duplicate alarmType: ['High Temperature'].`                   | Два правила с одним типом в профиле       |
-| `ENTITY_FIELD must be one of [...]`                            | Поле вне белого списка                    |
-| `A CONSTANT key needs a 'value'.`                              | У `CONSTANT` не задан литерал             |
-| `Nested COMPLEX predicates may not go deeper than 5.`          | Слишком глубокая вложенность              |
-| `Unknown timezone 'Asia/Tashkent2'.`                           | Опечатка в таймзоне                       |
-| `A COMPLEX predicate needs at least one child.`                | Пустой `predicates`                       |
+| `valueType NUMERIC needs NUMERIC predicates, got ['BOOLEAN'].` | `valueType` and `predicate.type` do not match |
+| `A DURATION needs a positive 'defaultValue'.`                  | The duration is `0` or negative           |
+| `A REPEATING count must be an integer of at least 1.`          | A fractional or zero number of repeats    |
+| `Either 'defaultValue' or 'dynamicValue' is required.`         | An empty threshold                        |
+| `This dictionary may not be empty.`                            | `createRules` without any severity        |
+| `Duplicate alarmType: ['High Temperature'].`                   | Two rules of one type in the profile      |
+| `ENTITY_FIELD must be one of [...]`                            | A field outside the whitelist             |
+| `A CONSTANT key needs a 'value'.`                              | `CONSTANT` has no literal                 |
+| `Nested COMPLEX predicates may not go deeper than 5.`          | Nesting is too deep                       |
+| `Unknown timezone 'Asia/Tashkent2'.`                           | A typo in the time zone                   |
+| `A COMPLEX predicate needs at least one child.`                | Empty `predicates`                        |
 
-### 4.9. Превью — обязательный шаг перед сохранением
+### 4.9. Preview: a required step before saving
 
-Кривое правило открывает аварию на каждом устройстве профиля и рассылает их в Telegram. Поэтому
-перед сохранением прогоняйте правила по текущим данным:
+A bad rule opens an alarm on every device of the profile and sends them all to Telegram. So
+run the rules against the current data before saving:
 
 ```http
 POST /api/v1/alarms/rules/preview/
 Content-Type: application/json
 
-{"device_profile": "<profile_id>", "alarms": [/* правила из формы, ещё не сохранённые */]}
+{"device_profile": "<profile_id>", "alarms": [/* rules from the form, not saved yet */]}
 ```
 
-Без `alarms` прогоняются **включённые** правила профиля, то есть «что сработает сейчас».
+Without `alarms` the **enabled** rules of the profile are run, that is "what would fire now".
 
 ```jsonc
 {
@@ -1034,13 +1034,13 @@ Content-Type: application/json
               "id": "9a4d7c2e-1f3b-4c5d-8e6f-7a8b9c0d1e2f",
               "name": "Thermostat 305",
               "room": "305",
-              "message": "Температура 27.6° в номере 305"
+              "message": "Temperature 27.6° in room 305"
             },
             {
               "id": "1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9",
               "name": "Thermostat 412",
               "room": "412",
-              "message": "Температура 28.1° в номере 412"
+              "message": "Temperature 28.1° in room 412"
             }
           ]
         }
@@ -1051,73 +1051,73 @@ Content-Type: application/json
 }
 ```
 
-Как это показывать:
+How to show it:
 
-- `matched_count` из `device_count` — «условию сейчас соответствует 2 из 42 устройств»;
-- `sample` — до пяти примеров с уже отрендеренным сообщением: пользователь видит, как будет
-  выглядеть авария;
-- `matched_count` близко к `device_count` — **красный флаг**: почти наверняка перепутаны операция
-  или масштаб порога. Стоит показать предупреждение и спросить подтверждение;
-- `spec` и `schedule` при превью **игнорируются** — оно отвечает на вопрос «выполняется ли условие
-  сейчас», а не «сработает ли через 10 минут». Подпишите это, иначе `matched_count: 2` при
-  `DURATION` будет выглядеть как «сейчас появятся 2 аварии»;
-- `clear_rule` — `null`, если правила снятия нет;
-- невалидные правила получают `400` с той же структурой ошибок (4.8) — превью заодно работает
-  кнопкой «Проверить».
+- `matched_count` out of `device_count`: "2 of 42 devices match the condition now";
+- `sample`: up to five examples with the message already rendered, so the user sees what
+  the alarm will look like;
+- `matched_count` close to `device_count` is a **red flag**: almost certainly the operation or the
+  scale of the threshold is mixed up. It is worth a warning and a confirmation;
+- `spec` and `schedule` are **ignored** in the preview: it answers "does the condition hold
+  now", not "will it fire in 10 minutes". Say so in a label, otherwise `matched_count: 2` with
+  `DURATION` looks like "2 alarms will appear now";
+- `clear_rule` is `null` if there is no clear rule;
+- invalid rules get a `400` with the same error structure (4.8), so the preview also works as
+  a "Check" button.
 
-Ничего в базу превью не пишет.
+The preview writes nothing to the database.
 
-### 4.10. Шаблон сообщения `alarmDetails`
+### 4.10. The `alarmDetails` message template
 
-Строка с подстановками `${...}`, результат попадает в `details.message` аварии и в Telegram.
-Доступны:
+A string with `${...}` substitutions, the result goes to `details.message` of the alarm and to Telegram.
+Available:
 
-| Подстановка                        | Значение                                                                                          |
+| Substitution                       | Value                                                                                             |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `${originatorName}`                | Имя устройства                                                                                    |
-| `${room}`                          | Номер комнаты или пустая строка                                                                   |
-| `${alarmType}`, `${alarmSeverity}` | Тип и severity                                                                                    |
-| `${<ключ>}`                        | Значение ключа телеметрии, атрибута или поля: `${Room Temperature}`, `${active}`, `${room.floor}` |
+| `${originatorName}`                | Device name                                                                                       |
+| `${room}`                          | Room number or an empty string                                                                    |
+| `${alarmType}`, `${alarmSeverity}` | Type and severity                                                                                 |
+| `${<key>}`                         | The value of a telemetry key, attribute or field: `${Room Temperature}`, `${active}`, `${room.floor}` |
 
-Пробелы в именах ключей допустимы. Нераспознанная подстановка останется в тексте как есть —
-это не ошибка, но выглядит плохо, поэтому в редакторе давайте вставку из каталога ключей, а не
-ручной ввод.
+Spaces in key names are allowed. An unrecognized substitution stays in the text as is:
+it is not an error, but it looks bad, so let the editor insert keys from the catalog instead of
+typing them.
 
-Гарантированно подставляются только ключи, которые **используются в условиях** этого правила
-или других правил профиля. Пустой шаблон даёт `"<alarmType> — <имя устройства>"`.
+Only keys **used in the conditions** of this rule or of other rules of the profile are guaranteed
+to be substituted. An empty template gives `"<alarmType> — <device name>"`.
 
-### 4.11. Распространение
+### 4.11. Propagation
 
-| Поле                     | Чекбокс в UI                                    | Что делает                                                                                  |
+| Field                    | UI checkbox                                     | What it does                                                                                |
 | ------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `propagate`              | «Показывать на связанных устройствах»           | Авария видна в карточках устройств, связанных с источником (например, устройства за шлюзом) |
-| `propagateRelationTypes` | Список типов связей, по умолчанию пусто = любые | Сужает связи                                                                                |
-| `propagateToOwner`       | «Привязать к номеру»                            | Добавляет id номера                                                                         |
-| `propagateToTenant`      | «Привязать к тенанту»                           | Добавляет id тенанта                                                                        |
+| `propagate`              | "Show on related devices"                       | The alarm is visible in the cards of devices related to the source (for example, devices behind a gateway) |
+| `propagateRelationTypes` | A list of relation types, empty by default = any | Narrows the relations                                                                      |
+| `propagateToOwner`       | "Attach to the room"                            | Adds the room id                                                                            |
+| `propagateToTenant`      | "Attach to the tenant"                          | Adds the tenant id                                                                          |
 
-Результат виден в `propagate_entity_ids` аварии и в фильтре `?device=<id>`, который отдаёт в том
-числе распространённые аварии. Вычисляется **один раз при создании** аварии: связи, добавленные
-позже, старую аварию не расширят.
+The result is visible in `propagate_entity_ids` of the alarm and in the `?device=<id>` filter, which also
+returns propagated alarms. It is computed **once, when the alarm is created**: relations added
+later do not extend an old alarm.
 
-### 4.12. Клиентская валидация перед отправкой
+### 4.12. Client-side validation before sending
 
-Чтобы не ловить `400`, проверьте в форме:
+To avoid a `400`, check in the form:
 
-- `alarmType` непустой и уникален среди правил профиля;
-- хотя бы одна severity в `createRules`;
-- в каждом условии хотя бы один фильтр;
-- `predicate.type` соответствует `valueType` (таблица в 4.5), в том числе у всех вложенных в `COMPLEX`;
-- у значения есть `defaultValue` либо `dynamicValue` с непустым `sourceAttribute`;
-- `DURATION`: `unit` выбран, значение > 0; `REPEATING`: целое ≥ 1;
-- у `CONSTANT`-ключа заполнен `value`, у остальных — `key.key`;
-- расписание: дни выбраны, время в диапазоне `0…86400000`, таймзона из списка IANA;
-- глубина `COMPLEX` ≤ 5;
-- `COMPLEX` не пустой.
+- `alarmType` is not empty and is unique among the profile's rules;
+- `createRules` has at least one severity;
+- every condition has at least one filter;
+- `predicate.type` matches `valueType` (the table in 4.5), including everything nested in `COMPLEX`;
+- a value has a `defaultValue` or a `dynamicValue` with a non-empty `sourceAttribute`;
+- `DURATION`: `unit` is chosen, the value > 0; `REPEATING`: an integer ≥ 1;
+- a `CONSTANT` key has `value` filled in, the others have `key.key`;
+- schedule: days are chosen, the time is in the range `0…86400000`, the time zone is from the IANA list;
+- the depth of `COMPLEX` ≤ 5;
+- `COMPLEX` is not empty.
 
-### 4.13. Шаблоны: откуда взять готовое правило
+### 4.13. Templates: where to get a ready rule
 
-Пустой конструктор — плохая отправная точка: собрать работающее правило связи с нуля, не читая
-документацию, почти невозможно. Поэтому есть каталог готовых правил.
+An empty builder is a bad starting point: building a working connectivity rule from scratch without reading
+the documentation is almost impossible. So there is a catalog of ready rules.
 
 ```http
 GET /api/v1/alarms/rule-templates/
@@ -1137,20 +1137,20 @@ GET /api/v1/alarms/rule-templates/
 }
 ```
 
-Сейчас их четыре: `device-offline`, `gateway-offline`, `high-temperature`, `low-temperature`.
-Первые два — пара правил связи с нужными фильтрами, которую иначе пришлось бы собирать руками.
+There are four now: `device-offline`, `gateway-offline`, `high-temperature`, `low-temperature`.
+The first two are a pair of connectivity rules with the right filters, which otherwise would have to be built by hand.
 
-**Сценарий в UI**
+**UI scenario**
 
-1. Кнопка «Добавить типовое правило» → список из `results` (`name` + `description`);
-2. выбор → `rule` подставляется в форму конструктора как есть;
-3. пользователь правит порог или длительность;
-4. обычный `POST /api/v1/alarms/rules/` с добавленным `device_profile`.
+1. The "Add a typical rule" button → a list from `results` (`name` + `description`);
+2. a choice → `rule` goes into the builder form as is;
+3. the user edits the threshold or duration;
+4. a regular `POST /api/v1/alarms/rules/` with `device_profile` added.
 
-Поле `requires` — ключи, на которых держится шаблон. Фронт уже тянет
-[`available-keys`](#43-каталог-ключей): сравните списки и помечайте шаблон как неприменимый, если
-тенант не присылает нужную телеметрию. Правило на ключ, которого нет, молча никогда не сработает —
-это самый неприятный способ «сломать» мониторинг.
+The `requires` field has the keys the template depends on. The frontend already fetches
+[`available-keys`](#43-key-catalog): compare the lists and mark the template as not applicable if
+the tenant does not send the needed telemetry. A rule on a missing key silently never fires,
+which is the nastiest way to "break" monitoring.
 
 ```ts
 function isApplicable(template: AlarmRuleTemplate, keys: AvailableKeys): boolean {
@@ -1161,18 +1161,18 @@ function isApplicable(template: AlarmRuleTemplate, keys: AvailableKeys): boolean
 }
 ```
 
-Шаблоны ничего не создают сами: пока пользователь не выберет шаблон и не сохранит правило, у
-тенанта правил нет. Полный разбор каждого шаблона и ещё десяток рецептов под конкретные задачи —
-в [`alarms.md` §6](alarms.md#6-connectivity-rules-devices-and-gateways) и
+Templates create nothing by themselves: until the user chooses a template and saves the rule, the
+tenant has no rules. A full analysis of each template and a dozen more recipes for specific tasks are
+in [`alarms.md` §6](alarms.md#6-connectivity-rules-devices-and-gateways) and
 [§7](alarms.md#7-recipes).
 
-## 5. Настройки уведомлений и тумблер устройства
+## 5. Notification settings and the device toggle
 
-Два небольших экрана, без которых аварии некуда отправлять.
+Two small screens without which there is nowhere to send alarms.
 
-### 5.1. Настройки уведомлений тенанта
+### 5.1. Notification settings of the tenant
 
-Экран «Настройки → Уведомления». Ресурс одиночный, без id — всегда настройки текущего тенанта.
+The "Settings → Notifications" screen. The resource is single, without an id: always the settings of the current tenant.
 
 ```http
 GET /api/v1/main/notification-settings/
@@ -1191,8 +1191,8 @@ GET /api/v1/main/notification-settings/
 }
 ```
 
-`PUT` — **частичный**, можно отправить только изменённые поля, в том числе внутри блока канала —
-блоки сливаются по ключам, соседние каналы не затрагиваются:
+`PUT` is **partial**, you can send only the changed fields, including inside a channel block:
+the blocks are merged by key, other channels are not affected:
 
 ```http
 PUT /api/v1/main/notification-settings/
@@ -1201,90 +1201,90 @@ Content-Type: application/json
 {"min_severity": "MAJOR", "channels": {"telegram": {"enabled": true, "chat_id": "-1002345678901"}}}
 ```
 
-| Поле                          | Контрол               | Диапазон  | Подпись для пользователя                                                               |
+| Field                         | Control               | Range     | Label for the user                                                                     |
 | ----------------------------- | --------------------- | --------- | -------------------------------------------------------------------------------------- |
-| `notify_delay_sec`            | Число                 | `0…86400` | «Не сообщать об авариях, которые закрылись быстрее, чем за N секунд». По умолчанию 300 |
-| `min_severity`                | Селектор severity     |           | «Сообщать об этой важности и выше»                                                     |
-| `channels.telegram.enabled`   | Переключатель         |           | «Присылать аварии в Telegram»                                                          |
-| `channels.telegram.chat_id`   | Текст, до 64 символов |           | «Id чата или группы». У групп отрицательный, у супергрупп начинается с `-100`          |
-| `channels.whatsapp.enabled`   | Переключатель         |           | «Присылать аварии в WhatsApp»                                                          |
-| `channels.whatsapp.recipients`| Список телефонов (теги)| до 20    | «Номера техменеджеров». Ввод с `+`, пробелами и дефисами; сервер хранит только цифры (`998901234567`) и убирает дубли |
-| `channels.whatsapp.daily_limit` | Только чтение     |           | Сколько сообщений в сутки доступно отелю. Меняет только суперадмин roomio             |
-| `channels.whatsapp.sent_today` | Только чтение      |           | Сколько уже отправлено сегодня (по часовому поясу отеля). Показывать как «12 из 50 сегодня» |
-| `channels.email.enabled`      | Переключатель         |           | «Присылать аварии на почту»                                                            |
-| `channels.email.recipients`   | Список email (теги)   | до 20     | «Получатели». Сервер приводит адреса к нижнему регистру и убирает дубли                |
-| `channels.<канал>.last_error` | Только чтение         |           | Текст последней постоянной ошибки канала                                               |
+| `notify_delay_sec`            | Number                | `0…86400` | "Do not report alarms that cleared faster than in N seconds". Default 300              |
+| `min_severity`                | Severity selector     |           | "Report this severity and above"                                                       |
+| `channels.telegram.enabled`   | Switch                |           | "Send alarms to Telegram"                                                              |
+| `channels.telegram.chat_id`   | Text, up to 64 characters |       | "Chat or group id". Negative for groups, starts with `-100` for supergroups            |
+| `channels.whatsapp.enabled`   | Switch                |           | "Send alarms to WhatsApp"                                                              |
+| `channels.whatsapp.recipients`| List of phones (tags) | up to 20  | "Technical managers' numbers". Input with `+`, spaces and dashes; the server stores digits only (`998901234567`) and removes duplicates |
+| `channels.whatsapp.daily_limit` | Read-only           |           | How many messages a day the hotel has. Only a roomio superadmin can change it          |
+| `channels.whatsapp.sent_today` | Read-only            |           | How many have been sent today (in the hotel's time zone). Show as "12 of 50 today"     |
+| `channels.email.enabled`      | Switch                |           | "Send alarms by email"                                                                 |
+| `channels.email.recipients`   | List of emails (tags) | up to 20  | "Recipients". The server lowercases the addresses and removes duplicates               |
+| `channels.<channel>.last_error` | Read-only           |           | Text of the channel's last permanent error                                             |
 
-Удобно рисовать по карточке на каждый ключ `channels`: общие для всех поля — `enabled` и
-`last_error`, остальные — свои у каждого канала. Позже могут появиться новые каналы;
-незнакомый ключ можно просто не показывать.
+It is convenient to draw a card for each key of `channels`: `enabled` and
+`last_error` are common to all, the other fields belong to each channel. New channels may appear later;
+an unknown key can simply be left out.
 
-Как это показывать:
+How to show it:
 
-- `last_error` канала непустой — предупреждение в его карточке. Telegram: «Telegram отклонил
-  отправку: `<текст>`» (бот не добавлен в группу, удалён из неё, неверный id чата). Email:
-  «Почтовый сервер отклонил все адреса: `<текст>`». WhatsApp: «WhatsApp не доставил на номера:
-  `<текст>`» (номер не зарегистрирован в WhatsApp или не добавлен в тестовый список). Поле сбрасывается в `null` при любом
-  сохранении блока этого канала, так что после исправления предупреждение исчезнет само.
-- Неверный адрес даёт `400` с ошибкой по индексу элемента:
-  `{"channels": {"email": {"recipients": {"1": ["Enter a valid email address."]}}}}`. Неверный
-  телефон в WhatsApp даёт `400` со списком: `{"channels": {"whatsapp": {"recipients": ["'12345' is not a phone number in international format"]}}}`.
-- WhatsApp отправляется **с общего номера roomio**, отель указывает только получателей. Если на
-  сервере номер не настроен, переключатель даёт `400`
+- A non-empty `last_error` of a channel is a warning in its card. Telegram: "Telegram rejected
+  the message: `<text>`" (the bot was not added to the group, was removed from it, wrong chat id). Email:
+  "The mail server rejected all addresses: `<text>`". WhatsApp: "WhatsApp did not deliver to the numbers:
+  `<text>`" (the number is not registered in WhatsApp or not added to the test list). The field is reset to `null` on any
+  save of this channel's block, so after a fix the warning disappears by itself.
+- A wrong address gives a `400` with an error by element index:
+  `{"channels": {"email": {"recipients": {"1": ["Enter a valid email address."]}}}}`. A wrong
+  phone in WhatsApp gives a `400` with a list: `{"channels": {"whatsapp": {"recipients": ["'12345' is not a phone number in international format"]}}}`.
+- WhatsApp is sent **from the shared roomio number**, the hotel only lists the recipients. If the number is
+  not configured on the server, the switch gives a `400`
   `{"channels": {"whatsapp": {"enabled": ["WhatsApp is not available on this installation"]}}}`.
-- У отеля суточный лимит сообщений (`daily_limit`, одно сообщение = одна сводка одному номеру).
-  Сверх лимита аварии в WhatsApp **не приходят вовсе**, даже на следующий день; Telegram и почта
-  работают как обычно. Когда `sent_today >= daily_limit`, стоит показать предупреждение
-  «Лимит WhatsApp на сегодня исчерпан, новые аварии придут только в Telegram и на почту».
-  В журнале у таких аварий в `notifications` будет строка `whatsapp:<номер>` с `skipped: true`.
-- В WhatsApp приходит короткая сводка (сколько новых и снятых плюс самая серьёзная авария), а не
-  полный список, как в Telegram и почте. Каждое сообщение платное, поэтому стоит подсказать в
-  интерфейсе, что номера лучше не дублировать с другими каналами без нужды.
-- Каналы независимы: можно включить оба, задержка и `min_severity` у них общие.
-- Задержка объясняется проще всего так: авария появится в журнале сразу, а в Telegram — через
-  `notify_delay_sec`; если она закроется раньше, сообщения не будет вовсе.
-- Токен бота задаётся на сервере в переменных окружения и через API не виден. Если он не задан,
-  уведомления не уйдут, и внешне это выглядит как «включено, но ничего не приходит» —
-  инструкция по настройке бота для админа есть в [`alarms.md` §10.1](alarms.md#101-setup).
+- The hotel has a daily message limit (`daily_limit`, one message = one summary to one number).
+  Above the limit alarms **do not come to WhatsApp at all**, not even the next day; Telegram and email
+  work as usual. When `sent_today >= daily_limit`, it is worth showing a warning:
+  "The WhatsApp limit for today is used up, new alarms will come only to Telegram and email".
+  In the journal such alarms have a `whatsapp:<number>` line with `skipped: true` in `notifications`.
+- WhatsApp gets a short summary (how many new and cleared alarms plus the most serious one), not
+  the full list as in Telegram and email. Every message is paid, so it is worth a hint in the
+  interface not to duplicate numbers with other channels without need.
+- The channels are independent: both can be on, the delay and `min_severity` are shared.
+- The delay is easiest to explain like this: the alarm appears in the journal at once, and in Telegram after
+  `notify_delay_sec`; if it clears earlier, there is no message at all.
+- The bot token is set on the server in environment variables and is not visible through the API. If it is not set,
+  notifications do not go out, and it looks like "enabled, but nothing comes";
+  the bot setup instructions for the admin are in [`alarms.md` §10.1](alarms.md#101-setup).
 
-### 5.2. Тумблер на карточке устройства
+### 5.2. The toggle in the device card
 
-В сериализаторе устройства есть булево поле `notify_on_offline` — это обёртка над серверным
-атрибутом `notifyOnOffline`, на который опирается правило «устройство не на связи».
+The device serializer has a boolean field `notify_on_offline`: a wrapper over the server
+attribute `notifyOnOffline`, which the "device offline" rule relies on.
 
 ```http
 GET /api/v1/main/device/<device_id>/     →  {"...": "...", "notify_on_offline": true}
 ```
 
-Записывается в обычном теле устройства:
+It is written in the regular device body:
 
 ```http
 PUT /api/v1/main/device/<device_id>/
 Content-Type: application/json
 
-{"...": "все поля устройства из GET", "notify_on_offline": false}
+{"...": "all device fields from GET", "notify_on_offline": false}
 ```
 
-- `PUT` устройства тоже **полный** — отправляйте объект, полученный из `GET`, с изменённым полем.
-- Поле необязательное: не передали — атрибут не меняется.
-- У устройств, созданных до появления тумблера, атрибута может не быть; API в этом случае
-  возвращает `true`.
-- При создании устройства значение по умолчанию — `true`.
+- The device `PUT` is also **full**: send the object received from `GET` with the field changed.
+- The field is optional: if it is not sent, the attribute does not change.
+- Devices created before the toggle appeared may have no attribute; in this case the API
+  returns `true`.
+- When a device is created, the default is `true`.
 
-Подпись должна честно объяснять эффект: **выключенный тумблер отключает не только уведомления, но
-и сами аварии** этого устройства по правилу связи — в журнале их тоже не будет. На пользовательские
-правила тумблер влияет только если они сами фильтруют по `notifyOnOffline`.
+The label must explain the effect honestly: **a toggle that is off disables not only the notifications but
+also the alarms themselves** of this device by the connectivity rule: they will not be in the journal either. The toggle affects
+custom rules only if they filter by `notifyOnOffline` themselves.
 
-В списке устройств поле тоже приходит, отдельного запроса на каждое устройство не нужно.
+The field also comes in the device list, no separate request per device is needed.
 
 ---
 
-## 6. TypeScript-типы
+## 6. TypeScript types
 
-Готовый блок для копирования: описывает всё, что приходит и уходит.
+A block ready to copy: it describes everything that comes and goes.
 
 ```ts
-/* ------------------------------- Аварии -------------------------------- */
+/* ------------------------------- Alarms -------------------------------- */
 
 export type AlarmSeverity =
   "CRITICAL" | "MAJOR" | "MINOR" | "WARNING" | "INDETERMINATE";
@@ -1298,7 +1298,7 @@ export interface UserRef {
 
 export interface AlarmDetails {
   message?: string;
-  /** Значения ключей из условия на момент последнего срабатывания. */
+  /** Values of the keys from the condition at the moment it last fired. */
   values?: Record<string, unknown>;
 }
 
@@ -1333,9 +1333,9 @@ export interface Alarm {
   assignee: UserRef | null;
   assign_ts: string | null;
   propagate_entity_ids: string[];
-  /** Каналы, которые уже сообщили об аварии (или пропустили её — `skipped`); канала нет в списке — не сообщал. */
+  /** Channels that have already reported the alarm (or skipped it, `skipped`); a channel missing from the list has not. */
   notifications: AlarmNotification[];
-  /** Unix-время в миллисекундах, в отличие от остальных дат. */
+  /** Unix time in milliseconds, unlike the other dates. */
   created_at: number;
 }
 
@@ -1363,7 +1363,7 @@ export interface AlarmFilters {
   severity?: AlarmSeverity[];
   device?: string;
   room?: string;
-  /** Id пользователя или "none" для неназначенных. */
+  /** User id, or "none" for unassigned ones. */
   assignee?: string;
   date_from?: string;
   date_to?: string;
@@ -1381,7 +1381,7 @@ export interface AlarmSummary {
   by_type: Record<string, number>;
 }
 
-/* ----------------------------- Комментарии ----------------------------- */
+/* ------------------------------ Comments ------------------------------- */
 
 export type AlarmCommentType = "OTHER" | "SYSTEM";
 export type AlarmCommentSubtype =
@@ -1399,12 +1399,12 @@ export interface AlarmComment {
     edited?: boolean;
     edited_at?: string;
   };
-  /** null — запись сделал вычислитель, а не человек. */
+  /** null: the record was made by the evaluator, not a person. */
   user: UserRef | null;
   created_at: number;
 }
 
-/* ----------------------- Правила (формат ThingsBoard) ------------------ */
+/* ---------------------- Rules (ThingsBoard format) --------------------- */
 
 export type ConditionKeyType =
   "TIME_SERIES" | "ATTRIBUTE" | "ENTITY_FIELD" | "CONSTANT";
@@ -1416,7 +1416,7 @@ export type DynamicValueSource =
 export interface DynamicValue {
   sourceType: DynamicValueSource;
   sourceAttribute: string;
-  /** Искать выше по цепочке устройство → номер → тенант. */
+  /** Look higher along the chain device → room → tenant. */
   inherit?: boolean;
 }
 
@@ -1458,7 +1458,7 @@ export interface BooleanPredicate {
 export interface StringPredicate {
   type: "STRING";
   operation: StringOperation;
-  /** Для IN/NOT_IN — массив или строка через запятую. */
+  /** For IN/NOT_IN, an array or a comma-separated string. */
   value: PredicateValue<string | string[]>;
   ignoreCase?: boolean;
 }
@@ -1466,7 +1466,7 @@ export interface StringPredicate {
 export interface ComplexPredicate {
   type: "COMPLEX";
   operation: "AND" | "OR";
-  /** Все дети сравнивают значение одного и того же ключа. Глубина ≤ 5. */
+  /** All children compare the value of the same key. Depth ≤ 5. */
   predicates: KeyFilterPredicate[];
 }
 
@@ -1480,9 +1480,9 @@ export type AlarmConditionSpec =
 
 export interface CustomScheduleItem {
   enabled: boolean;
-  /** ISO: 1 = понедельник. */
+  /** ISO: 1 = Monday. */
   dayOfWeek: number;
-  /** Миллисекунды от полуночи, 0…86400000. */
+  /** Milliseconds from midnight, 0…86400000. */
   startsOn: number;
   endsOn: number;
 }
@@ -1501,14 +1501,14 @@ export type AlarmSchedule =
 export interface ConditionFilter {
   key: { type: ConditionKeyType; key?: string };
   valueType: ValueType;
-  /** Литерал, только для key.type = "CONSTANT". */
+  /** A literal, only for key.type = "CONSTANT". */
   value?: unknown;
   predicate: KeyFilterPredicate;
 }
 
 export interface AlarmRule {
   condition: {
-    /** Фильтры объединяются через AND, минимум один. */
+    /** Filters are combined with AND, at least one. */
     condition: ConditionFilter[];
     spec?: AlarmConditionSpec;
   };
@@ -1516,9 +1516,9 @@ export interface AlarmRule {
   alarmDetails?: string | null;
 }
 
-/** Сущность правила: конверт GRMS + объект ThingsBoard в одном теле. */
+/** The rule entity: the GRMS envelope + a ThingsBoard object in one body. */
 export interface AlarmRule extends DeviceProfileAlarm {
-  /** Только в ответах. */
+  /** Only in responses. */
   id: string;
   device_profile: string;
   device_profile_name?: string;
@@ -1537,18 +1537,18 @@ export interface AlarmRuleFilters {
   size?: number;
 }
 
-/** Запись каталога GET /alarms/rule-templates/. */
+/** An entry of the GET /alarms/rule-templates/ catalog. */
 export interface AlarmRuleTemplate {
   id: string;
   name: string;
   description: string;
-  /** Ключи, которые шаблон читает: сверьте с available-keys. */
+  /** Keys the template reads: compare with available-keys. */
   requires: { attributes: string[]; timeseries: string[] };
-  /** Готовое правило: добавьте device_profile и отправьте в POST /alarms/rules/. */
+  /** A ready rule: add device_profile and send it to POST /alarms/rules/. */
   rule: DeviceProfileAlarm;
 }
 
-/** Тело rules/bulk/ — тот же массив, что экспортирует профиль ThingsBoard. */
+/** The rules/bulk/ body: the same array a ThingsBoard profile exports. */
 export interface AlarmRuleBulkPayload {
   device_profile: string;
   alarms: DeviceProfileAlarm[];
@@ -1565,7 +1565,7 @@ export interface DeviceProfileAlarm {
   propagateToTenant?: boolean;
 }
 
-/* --------------------- Каталог ключей и превью ------------------------- */
+/* ---------------------- Key catalog and preview ------------------------ */
 
 export interface AvailableKeys {
   timeseries: string[];
@@ -1597,7 +1597,7 @@ export interface PreviewResult {
   }>;
 }
 
-/* --------------------------- Настройки -------------------------------- */
+/* ----------------------------- Settings ------------------------------- */
 
 export interface NotificationSettings {
   tenant_id: string;
@@ -1612,7 +1612,7 @@ export interface NotificationSettings {
 
 export interface ChannelSettings {
   enabled: boolean;
-  /** Только чтение. */
+  /** Read-only. */
   last_error: string | null;
 }
 
@@ -1648,7 +1648,7 @@ export interface WsResponse {
   stream: "alarms";
   payload: {
     errors: unknown[];
-    /** Внимание: tenant / originator / room приходят без дефисов. */
+    /** Note: tenant / originator / room come without dashes. */
     data: Page<Alarm> | null;
     action: string | null;
     response_status: number;
@@ -1659,72 +1659,72 @@ export interface WsResponse {
 
 ---
 
-## 7. Грабли и чеклист приёмки
+## 7. Pitfalls and acceptance checklist
 
-Короткая выжимка: на чём проще всего ошибиться и что проверить перед сдачей.
+A short digest: where it is easiest to make a mistake and what to check before handing over.
 
-### 7.1. Грабли
+### 7.1. Pitfalls
 
-| Что                                                                             | Почему важно                                                                   |
+| What                                                                            | Why it matters                                                                 |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `PUT` устройства — **полный**, не частичный | Отправляйте объект из `GET` с изменённым полем. У правил (`alarms/rules/<id>/`) `PUT`, наоборот, частичный |
-| `rules/bulk/` **удаляет** правила, которых нет в массиве | Одно правило меняйте через `POST`/`PUT`/`DELETE`; `bulk` — только когда отправляете весь набор |
-| `sort_by=severity` сортирует по алфавиту                                        | Сортировку по важности делайте на клиенте (3.1)                                |
-| В WebSocket `tenant`, `originator`, `room` — UUID **без дефисов**               | Сравнивайте id нормализованными (3.2)                                          |
-| `list_unsubscribe` отключает все подписки стрима на этом сокете                 | Держите одну подписку на соединение (3.2)                                      |
-| WS молчит при сдвиге `end_ts` и при новых комментариях                          | «Длительность» не тикает сама; комментарии перезапрашивайте (3.2)              |
-| `created_at` — число (Unix-мс), остальные даты — строки ISO                     | Не передавайте в `new Date()` одинаково не глядя                               |
-| `+` в датах фильтра нужно кодировать как `%2B`                                  | Используйте `URLSearchParams`, не склеивайте строки                            |
-| Чужая авария даёт `404`, а не `403`                                             | Сообщение «не найдена», а не «нет доступа»                                     |
-| `available-keys` кешируется на 5 минут                                          | Только что появившийся ключ в каталоге не виден сразу                          |
-| `alarms/types/` отдаёт только **встречавшиеся** типы                            | На свежей инсталляции список пустой                                            |
-| `assignee=none` — это фильтр «неназначенные», а не отсутствие фильтра           | Пустую строку не отправляйте                                                   |
-| `alarmType` уникален внутри профиля (на разных профилях повторяться может) | Второе правило того же типа — `400` в поле `alarmType` |
-| Выключенное правило (`enabled: false`) не создаёт и **не снимает** аварии | Активные аварии после выключения закрываются только вручную |
-| `preview` игнорирует `spec` и `schedule` | Подпишите: «условие выполняется сейчас», а не «авария появится» |
-| Ручное закрытие или удаление при выполненном условии → новая авария через ~30 с | Предупреждайте в диалоге подтверждения                                         |
-| `bulk/*` принимает максимум 500 id, `updated` может быть меньше `requested`     | Показывайте фактический результат                                              |
-| Severity эскалируется только вверх                                              | «Понижения» не бывает — не рисуйте его в истории                               |
-| `notify_on_offline: false` отключает и аварии, и уведомления устройства         | Подпись должна это объяснять                                                   |
-| У нового тенанта правил нет вообще                                              | Пока правила не созданы, аварий не будет — добавьте подсказку на пустом экране |
-| `ack` идемпотентен, `assign` пишет `SYSTEM`-запись при каждом вызове            | Не дёргайте `assign` на каждый ввод в поиске по пользователям                  |
-| `details.message` может быть `null`                                             | Фолбэк на `alarm_type`                                                         |
-| `room_number` может быть `null`                                                 | Устройство бывает без номера                                                   |
+| The device `PUT` is **full**, not partial | Send the object from `GET` with the field changed. For rules (`alarms/rules/<id>/`) `PUT` is, on the contrary, partial |
+| `rules/bulk/` **deletes** rules missing from the array | Change a single rule with `POST`/`PUT`/`DELETE`; use `bulk` only when you send the whole set |
+| `sort_by=severity` sorts alphabetically                                         | Sort by importance on the client (3.1)                                         |
+| In WebSocket `tenant`, `originator`, `room` are UUIDs **without dashes**        | Compare ids normalized (3.2)                                                   |
+| `list_unsubscribe` turns off all subscriptions to the stream on this socket     | Keep one subscription per connection (3.2)                                     |
+| WS is silent on a shift of `end_ts` and on new comments                         | "Duration" does not tick by itself; request comments again (3.2)               |
+| `created_at` is a number (Unix ms), the other dates are ISO strings             | Do not pass them to `new Date()` alike without looking                         |
+| `+` in filter dates has to be encoded as `%2B`                                  | Use `URLSearchParams`, do not join strings                                     |
+| Another tenant's alarm gives `404`, not `403`                                   | The message is "not found", not "no access"                                    |
+| `available-keys` is cached for 5 minutes                                        | A key that has just appeared is not visible in the catalog at once             |
+| `alarms/types/` returns only types that **have occurred**                       | On a fresh installation the list is empty                                      |
+| `assignee=none` is the "unassigned" filter, not the absence of a filter         | Do not send an empty string                                                    |
+| `alarmType` is unique within a profile (it may repeat on different profiles) | A second rule of the same type is a `400` in the `alarmType` field |
+| A disabled rule (`enabled: false`) neither creates nor **clears** alarms | After it is disabled, active alarms can only be cleared manually |
+| `preview` ignores `spec` and `schedule` | Label it "the condition holds now", not "an alarm will appear" |
+| Manual clearing or deletion while the condition holds → a new alarm in ~30 s    | Warn in the confirmation dialog                                                |
+| `bulk/*` accepts at most 500 ids, `updated` can be less than `requested`        | Show the actual result                                                         |
+| Severity is only escalated upwards                                              | There is no "lowering", do not draw it in the history                          |
+| `notify_on_offline: false` disables both alarms and notifications of the device | The label must explain this                                                    |
+| A new tenant has no rules at all                                                | Until rules are created there are no alarms: add a hint on the empty screen    |
+| `ack` is idempotent, `assign` writes a `SYSTEM` record on every call            | Do not call `assign` on every keystroke in the user search                     |
+| `details.message` can be `null`                                                 | Fall back to `alarm_type`                                                      |
+| `room_number` can be `null`                                                     | A device can be without a room                                                 |
 
-### 7.2. Чеклист приёмки
+### 7.2. Acceptance checklist
 
-**Таблица аварий**
+**Alarm table**
 
-- [ ] переключатель «Активные / Журнал» меняет `status`, а не эндпоинт;
-- [ ] фильтры по типу, severity, номеру, устройству, исполнителю, периоду и поиску уходят на сервер;
-- [ ] пагинация считается от `count`;
-- [ ] сортировка по severity не выглядит сломанной (на клиенте или отсутствует);
-- [ ] подписка на WS одна, переподключение после `4001` обновляет токен;
-- [ ] пустые состояния различают «нет аварий» и «ничего не найдено».
+- [ ] the "Active / Journal" switch changes `status`, not the endpoint;
+- [ ] filters by type, severity, room, device, assignee, period and search go to the server;
+- [ ] pagination is computed from `count`;
+- [ ] sorting by severity does not look broken (done on the client or absent);
+- [ ] there is one WS subscription, reconnecting after `4001` refreshes the token;
+- [ ] empty states tell "no alarms" from "nothing found".
 
-**Карточка**
+**Card**
 
-- [ ] `ack` / `clear` / `assign` обновляют карточку из ответа;
-- [ ] кнопки скрыты без соответствующего права;
-- [ ] `SYSTEM`-комментарии показаны как события и без кнопок правки;
-- [ ] у чужого и системного комментария нет кнопок, свой — правится и удаляется;
-- [ ] закрытие и удаление спрашивают подтверждение и предупреждают о повторном появлении.
+- [ ] `ack` / `clear` / `assign` update the card from the response;
+- [ ] buttons are hidden without the corresponding permission;
+- [ ] `SYSTEM` comments are shown as events and without edit buttons;
+- [ ] other people's and system comments have no buttons, one's own can be edited and deleted;
+- [ ] clearing and deletion ask for confirmation and warn that the alarm may reappear.
 
-**Конструктор правил**
+**Rule builder**
 
-- [ ] есть кнопка «Добавить типовое правило» из `rule-templates/`, неприменимые шаблоны помечены по `requires`;
-- [ ] ключи выбираются из `available-keys`, свободный ввод помечен как рискованный;
-- [ ] `valueType` жёстко связан с типом предиката, при смене предикат сбрасывается;
-- [ ] пороги поддерживают `dynamicValue` с выбором источника и `inherit`;
-- [ ] время в расписании вводится как часы:минуты, а в API уходит в миллисекундах от полуночи;
-- [ ] дни недели — ISO, понедельник первый;
-- [ ] перед сохранением вызывается `preview`, результат показан человеку;
-- [ ] ошибки `400` подсвечиваются в полях формы по пути из ответа;
-- [ ] одно правило сохраняется через `POST`/`PUT` правила, а не массовой заменой;
-- [ ] форма перечитывается из ответа `PUT`.
+- [ ] there is an "Add a typical rule" button from `rule-templates/`, templates that do not apply are marked by `requires`;
+- [ ] keys are chosen from `available-keys`, free input is marked as risky;
+- [ ] `valueType` is strictly linked to the predicate type, the predicate is reset on a change;
+- [ ] thresholds support `dynamicValue` with a choice of source and `inherit`;
+- [ ] schedule time is entered as hours:minutes and goes to the API in milliseconds from midnight;
+- [ ] days of the week are ISO, Monday first;
+- [ ] `preview` is called before saving, the result is shown to the person;
+- [ ] `400` errors are highlighted in the form fields by the path from the response;
+- [ ] a single rule is saved with the rule's `POST`/`PUT`, not with a bulk replacement;
+- [ ] the form is reloaded from the `PUT` response.
 
-**Настройки и устройство**
+**Settings and device**
 
-- [ ] `last_error` каждого канала показан как предупреждение;
-- [ ] `notify_delay_sec` объяснён словами, а не только числом;
-- [ ] тумблер `notify_on_offline` сохраняется полным телом устройства.
+- [ ] `last_error` of each channel is shown as a warning;
+- [ ] `notify_delay_sec` is explained in words, not only as a number;
+- [ ] the `notify_on_offline` toggle is saved with the full device body.

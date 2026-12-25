@@ -404,12 +404,12 @@ services:
     container_name: mqtt-broker
     hostname: mqtt-broker
     restart: unless-stopped
-    # Ключи в томе certs принадлежат root:${CERTS_GID} с правами 640 (FILES_GID/FILES_PERMS
-    # в сервисе letsencrypt); пользователь образа roomio читает их через эту группу.
+    # Keys in the certs volume belong to root:${CERTS_GID} with mode 640 (FILES_GID/FILES_PERMS
+    # in the letsencrypt service); the roomio user of the image reads them through this group.
     group_add:
       - "${CERTS_GID:-1883}"
     ports:
-      - "${MQTT_EXTERNAL_PORT:-9000}:9999"            # MQTT без TLS (нужен мосту roomio-rabbitmq-bridge)
+      - "${MQTT_EXTERNAL_PORT:-9000}:9999"            # MQTT without TLS (needed by roomio-rabbitmq-bridge)
       - "${MQTT_TLS_EXTERNAL_PORT:-8883}:8883"        # MQTT over TLS
     volumes:
       - mqtt_app_logs:/app/logs
@@ -425,8 +425,8 @@ services:
       QUEUE_PASSWORD: ${RABBITMQ_DEFAULT_PASS}
       MAX_LOG_DAYS: "7"
       LOGGING_LEVEL: ${MQTT_LOGGING_LEVEL:-WARNING}
-      # TLS-listener (roomio/config.py). Сертификат выпускает и продлевает acme-companion,
-      # брокер сам перечитывает файлы после продления (roomio/tls.py).
+      # TLS listener (roomio/config.py). acme-companion issues and renews the certificate,
+      # the broker rereads the files itself after a renewal (roomio/tls.py).
       MQTT_TLS_BIND: 0.0.0.0:8883
       MQTT_TLS_CERTFILE: /certs/${MQTT_TLS_DOMAIN:-${FRONTEND_VIRTUAL_HOST}}.crt
       MQTT_TLS_KEYFILE: /certs/${MQTT_TLS_DOMAIN:-${FRONTEND_VIRTUAL_HOST}}.key
@@ -511,8 +511,8 @@ services:
     environment:
       NGINX_PROXY_CONTAINER: proxy
       DEFAULT_EMAIL: ${LETSENCRYPT_EMAIL}
-      # Группа, которой разрешено читать приватные ключи (её получает сервис mqtt через group_add).
-      # acme-companion выставляет владельца и права при старте и при каждой проверке/продлении.
+      # The group allowed to read the private keys (the mqtt service gets it through group_add).
+      # acme-companion sets the owner and mode on start and on every check/renewal.
       FILES_GID: "${CERTS_GID:-1883}"
       FILES_PERMS: "640"
     volumes:

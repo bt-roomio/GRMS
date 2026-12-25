@@ -1,60 +1,60 @@
-# Дашборды пользователей и ролей — реализация и API
+# User and role dashboards: implementation and API
 
 Oct 29, 2026 · <https://room.io>
 
-## Обзор
+## Overview
 
-Раньше дашборд можно было привязать только к типу номера (`RoomType.dashboard` и `RoomType.engineering_dashboard`). Теперь дашборды выдаются и людям: напрямую пользователю или через его роль. Каждый пользователь сам сортирует свои дашборды, и этот порядок видит только он.
+Previously a dashboard could only be linked to a room type (`RoomType.dashboard` and `RoomType.engineering_dashboard`). Now dashboards are also assigned to people: directly to a user or through their role. Each user sorts their own dashboards, and only they see that order.
 
-| Часть | Что сделано | Статус |
+| Part | What is done | Status |
 | --- | --- | --- |
-| Модели | M2M `User.dashboards` и `Role.dashboards`, таблица порядка `DashboardPosition`, миграция `users/0015` | Готово |
-| Назначение | Поле `dashboards` в API пользователей и ролей, проверка, что дашборд из того же отеля | Готово |
-| Админский CRUD | Общий `/main/dashboard/`: все дашборды отеля, при создании и редактировании можно выбрать пользователей и роли | Готово |
-| «Мои дашборды» | `/users/me/dashboards/`, сохранение порядка `/users/me/dashboards/order/`, открытие `/users/me/dashboard/<id>/` | Готово |
-| Ревью | Замечания code review исправлены: гонка при сохранении порядка, роли и пользователи без отеля, неактивные пользователи | Готово |
+| Models | M2M `User.dashboards` and `Role.dashboards`, the order table `DashboardPosition`, migration `users/0015` | Done |
+| Assignment | The `dashboards` field in the user and role API, a check that the dashboard belongs to the same hotel | Done |
+| Admin CRUD | The shared `/main/dashboard/`: all dashboards of the hotel, users and roles can be selected on create and edit | Done |
+| "My dashboards" | `/users/me/dashboards/`, saving the order `/users/me/dashboards/order/`, opening `/users/me/dashboard/<id>/` | Done |
+| Review | Code review findings are fixed: a race when saving the order, roles and users without a hotel, inactive users | Done |
 
-Коммит: `a84f9e39` в `dev`. Позже отдельный CRUD `/users/dashboards/` влит в `/main/dashboard/`.
+Commit: `a84f9e39` in `dev`. Later the separate CRUD `/users/dashboards/` was merged into `/main/dashboard/`.
 
-## Как это работает
+## How it works
 
-- **Выдача пользователю** — `User.dashboards`. У пользователя может быть сколько угодно дашбордов.
-- **Выдача роли** — `Role.dashboards`. Все пользователи с этой ролью видят её дашборды.
-- **Видимые дашборды пользователя** — объединение своих и полученных через роли, без дублей. Дашборд, выданный и напрямую, и через роль, показывается один раз. Учитываются только дашборды текущего отеля пользователя (`tenant`).
-- **Порядок (`DashboardPosition`)** — запись «пользователь, дашборд, позиция» в таблице `users_dashboard_positions`. Порядок у каждого пользователя свой: два человека с одной ролью сортируют одни и те же дашборды независимо.
-- **Дашборды без позиции** — например, только что выданные — идут в конце списка, по `title`.
+- **Assignment to a user**: `User.dashboards`. A user can have any number of dashboards.
+- **Assignment to a role**: `Role.dashboards`. All users with this role see its dashboards.
+- **Dashboards visible to a user** are the union of their own and those received through roles, without duplicates. A dashboard assigned both directly and through a role is shown once. Only dashboards of the user's current hotel (`tenant`) count.
+- **Order (`DashboardPosition`)** is a "user, dashboard, position" record in the `users_dashboard_positions` table. Each user has their own order: two people with the same role sort the same dashboards independently.
+- **Dashboards without a position**, for example newly assigned ones, go to the end of the list, by `title`.
 
-При удалении дашборда или пользователя связи и позиции удаляются каскадом. Если пользователю перестали выдавать дашборд, его старая позиция просто не используется и исчезает при следующем сохранении порядка.
+When a dashboard or a user is deleted, the links and positions are deleted by cascade. If a dashboard is no longer assigned to a user, its old position is simply not used and disappears the next time the order is saved.
 
 ```mermaid
 flowchart LR
-    U[Пользователь] -- "User.dashboards" --> D[Дашборды]
-    U -- "roles" --> R[Роль]
+    U[User] -- "User.dashboards" --> D[Dashboards]
+    U -- "roles" --> R[Role]
     R -- "Role.dashboards" --> D
-    D --> V["Видимые: свои ∪ ролевые,<br/>только своего отеля, без дублей"]
+    D --> V["Visible: own ∪ from roles,<br/>own hotel only, no duplicates"]
     P["DashboardPosition<br/>(user, dashboard, position)"] -.-> V
-    V --> L["GET /me/dashboards/<br/>по позиции, затем по title"]
+    V --> L["GET /me/dashboards/<br/>by position, then by title"]
 ```
 
-## Правила и ограничения
+## Rules and limitations
 
-- Дашборд должен быть из того же отеля, что и пользователь или роль. Иначе 400 `Dashboard out of scope: <названия>.`
-- **Роль без отеля** (глобальная) не может держать дашборды: 400 `A role without a tenant cannot hold dashboards.`
-- **Пользователь без отеля** (админ сети) не может держать дашборды: 400 `A user without a tenant cannot hold dashboards.` Список «Мои дашборды» показывает только дашборды своего отеля, поэтому такое назначение ни на что бы не влияло.
-- **Смена отеля пользователя** (`tenant` в `PUT users/user/<id>/`) — перевести можно только в отель, доступный вызывающему (обычный админ — только свой, админ сети — в пределах сети), иначе 400 `Tenant out of scope.`; оставить без отеля может только суперпользователь без сети. `roles` и `dashboards` проверяются по новому отелю. Если `dashboards` не передать, старые дашборды и порядок пользователя сбрасываются.
-- **Деактивированные пользователи** не показываются в поле `users`. При этом их привязка сохраняется при PUT, и после повторной активации дашборды вернутся.
-- Удалить дашборд, привязанный к типу номера, по-прежнему нельзя — сначала его нужно отвязать от `RoomType`. Это общее правило для `main` и `users` (`ensure_not_linked_to_room_types`).
+- The dashboard must belong to the same hotel as the user or role. Otherwise 400 `Dashboard out of scope: <titles>.`
+- **A role without a hotel** (global) cannot hold dashboards: 400 `A role without a tenant cannot hold dashboards.`
+- **A user without a hotel** (chain admin) cannot hold dashboards: 400 `A user without a tenant cannot hold dashboards.` The "My dashboards" list shows only dashboards of the user's own hotel, so such an assignment would have no effect.
+- **Changing a user's hotel** (`tenant` in `PUT users/user/<id>/`): a user can only be moved to a hotel available to the caller (a regular admin: only their own, a chain admin: within the chain), otherwise 400 `Tenant out of scope.`; only a superuser without a chain can leave a user without a hotel. `roles` and `dashboards` are checked against the new hotel. If `dashboards` is not sent, the user's old dashboards and order are reset.
+- **Deactivated users** are not shown in the `users` field. Their link is kept on PUT, and after reactivation the dashboards come back.
+- A dashboard linked to a room type still cannot be deleted: unlink it from `RoomType` first. This rule is shared by `main` and `users` (`ensure_not_linked_to_room_types`).
 
-## API для фронта
+## API for the frontend
 
-Пути без префикса — под `/api/v1/users/`.
+Paths without a prefix are under `/api/v1/users/`.
 
-### Поле `dashboards` у пользователей и ролей
+### The `dashboards` field of users and roles
 
-Затронутые эндпоинты: `users/`, `user/<id>/`, `roles/`, `role/<id>/` и админские эндпоинты пользователей, которые используют тот же сериализатор.
+Affected endpoints: `users/`, `user/<id>/`, `roles/`, `role/<id>/` and the admin user endpoints that use the same serializer.
 
-- **Запись** — список id: `"dashboards": ["<uuid>", ...]`. Поле необязательное; если его не передать при PUT, назначения не меняются.
-- **Чтение** — список объектов в кратком виде:
+- **Write**: a list of ids, `"dashboards": ["<uuid>", ...]`. The field is optional; if it is not sent on PUT, the assignments do not change.
+- **Read**: a list of objects in short form:
 
 ```json
 "dashboards": [
@@ -70,11 +70,11 @@ flowchart LR
 ]
 ```
 
-### Админский CRUD: `/api/v1/main/dashboard/`
+### Admin CRUD: `/api/v1/main/dashboard/`
 
-Отдельного CRUD в `users` больше нет. Список `GET /api/v1/main/dashboard/` возвращает все дашборды отеля, выданы они кому-то или нет. Владельцы задаются в том же запросе, которым создаётся или редактируется дашборд.
+There is no separate CRUD in `users` any more. The list `GET /api/v1/main/dashboard/` returns all dashboards of the hotel, whether or not they are assigned to anyone. Owners are set in the same request that creates or edits the dashboard.
 
-| Метод | Путь | Право |
+| Method | Path | Permission |
 | --- | --- | --- |
 | `GET` | `/api/v1/main/dashboard/` | `main.view_dashboard` |
 | `POST` | `/api/v1/main/dashboard/` | `main.add_dashboard` |
@@ -82,9 +82,9 @@ flowchart LR
 | `PUT` | `/api/v1/main/dashboard/<id>/` | `main.change_dashboard` |
 | `DELETE` | `/api/v1/main/dashboard/<id>/` | `main.delete_dashboard` |
 
-Параметры списка не изменились: `page`, `size`, `search_field=title`, `search_value`, `sort_by` (`title`, `-title`, `created_at`, `-created_at`). Ответ — `{"count": ..., "results": [...]}`.
+The list parameters have not changed: `page`, `size`, `search_field=title`, `search_value`, `sort_by` (`title`, `-title`, `created_at`, `-created_at`). The response is `{"count": ..., "results": [...]}`.
 
-Тело `POST`/`PUT` — поля обычного дашборда плюс необязательные владельцы:
+The `POST`/`PUT` body has the fields of a regular dashboard plus optional owners:
 
 ```json
 {
@@ -95,56 +95,56 @@ flowchart LR
 }
 ```
 
-- `user_ids` и `role_ids` **заменяют** список владельцев целиком: кого нет в списке, у того дашборд снимается. Не передали поле — владельцы этого типа не меняются.
-- Владельцев может не быть: `[]` снимает дашборд со всех пользователей или ролей.
-- Пользователи и роли должны быть из отеля вызывающего, иначе 400 `User out of scope` / `Role out of scope`.
-- Повтор названия в отеле превращается в `<title> Copy N`.
+- `user_ids` and `role_ids` **replace** the whole list of owners: whoever is not in the list loses the dashboard. If a field is not sent, the owners of that type do not change.
+- There may be no owners: `[]` removes the dashboard from all users or roles.
+- Users and roles must belong to the caller's hotel, otherwise 400 `User out of scope` / `Role out of scope`.
+- A title repeated within the hotel becomes `<title> Copy N`.
 
-В ответе (список, детальный, `POST`, `PUT`) владельцы приходят так:
+In the response (list, detail, `POST`, `PUT`) the owners come like this:
 
 ```json
 "users": [{"id": "b5c0a9db-...", "email": "test@gmail.com"}],
 "roles": [{"id": "4131460f-...", "name": "SYS_ADMIN"}]
 ```
 
-### «Мои дашборды»
+### "My dashboards"
 
-Отдельные права не нужны — достаточно быть авторизованным.
+No separate permissions are needed, being authenticated is enough.
 
-| Метод | Путь | Что делает |
+| Method | Path | What it does |
 | --- | --- | --- |
-| `GET` | `me/dashboards/` | Видимые дашборды текущего пользователя в его порядке (краткий вид, без пагинации) |
-| `PUT` | `me/dashboards/order/` | Сохраняет новый порядок и возвращает список уже в нём |
-| `GET` | `me/dashboard/<id>/` | Полный дашборд (с `configuration`), без `users`/`roles`; 404, если он не выдан пользователю ни напрямую, ни через роль |
+| `GET` | `me/dashboards/` | Dashboards visible to the current user in their order (short form, no pagination) |
+| `PUT` | `me/dashboards/order/` | Saves a new order and returns the list already sorted by it |
+| `GET` | `me/dashboard/<id>/` | The full dashboard (with `configuration`), without `users`/`roles`; 404 if it is assigned to the user neither directly nor through a role |
 
-Тело `PUT` — полный список id в нужном порядке, как после drag-and-drop:
+The `PUT` body is the full list of ids in the desired order, as after drag-and-drop:
 
 ```json
 {"ids": ["01b4ac29-32bd-4c5b-b42f-7a709d1ba68f", "e91dd3e9-d109-4924-b82d-95262d4ceece"]}
 ```
 
-- Список заменяет прежний порядок целиком. Дашборды, которых в нём нет, уйдут в конец по `title`.
-- Повторы id — 400 `Dashboard ids must be unique.`
-- Id, которого нет среди видимых пользователю, — 400 `Dashboard not available: <id>.`
-- Пустой список `{"ids": []}` сбрасывает порядок: всё сортируется по `title`.
-- Параллельные сохранения одного пользователя (двойной клик, две вкладки) выполняются по очереди, ответ последнего — итоговый порядок.
+- The list replaces the previous order entirely. Dashboards missing from it go to the end, by `title`.
+- Repeated ids: 400 `Dashboard ids must be unique.`
+- An id that is not among those visible to the user: 400 `Dashboard not available: <id>.`
+- An empty list `{"ids": []}` resets the order: everything is sorted by `title`.
+- Parallel saves by one user (a double click, two tabs) run one after another, the response of the last one is the final order.
 
-## Рекомендации по UI
+## UI recommendations
 
-- **Карточки пользователя и роли** — мультиселект «Дашборды» с дашбордами своего отеля; отправлять `dashboards` списком id. Для глобальной роли и для админа сети поле лучше скрывать: бэкенд всё равно вернёт 400.
-- **Экран «Мои дашборды»** — список из `GET me/dashboards/` с перетаскиванием; после отпускания отправлять весь список в `PUT me/dashboards/order/` и рисовать порядок из ответа.
-- **Экран дашбордов** (`/main/dashboard/`) — добавить колонки «Пользователи» и «Роли», а в форму создания и редактирования — два мультиселекта. При редактировании отправлять полные `user_ids`/`role_ids`, а не только изменения.
-- **Открытие дашборда** — с экрана «Мои дашборды» брать полный дашборд из `GET me/dashboard/<id>/`: право `main.view_dashboard` не нужно. Админские экраны по-прежнему ходят в `/api/v1/main/dashboard/<id>/`.
+- **User and role cards**: a "Dashboards" multiselect with the dashboards of the hotel; send `dashboards` as a list of ids. For a global role and a chain admin it is better to hide the field: the backend returns 400 anyway.
+- **"My dashboards" screen**: the list from `GET me/dashboards/` with dragging; after a drop, send the whole list to `PUT me/dashboards/order/` and draw the order from the response.
+- **Dashboards screen** (`/main/dashboard/`): add "Users" and "Roles" columns, and two multiselects to the create and edit form. When editing, send complete `user_ids`/`role_ids`, not only the changes.
+- **Opening a dashboard**: from the "My dashboards" screen take the full dashboard from `GET me/dashboard/<id>/`: the `main.view_dashboard` permission is not needed. Admin screens still use `/api/v1/main/dashboard/<id>/`.
 
-## Где код
+## Where the code is
 
-| Что | Файл |
+| What | File |
 | --- | --- |
-| Модели | `apps/users/models.py` (`User.dashboards`, `Role.dashboards`, `DashboardPosition`) |
-| Миграция | `apps/users/migrations/0015_role_dashboards_user_dashboards_dashboardposition_and_more.py` |
-| Сериализатор с владельцами | `apps/main/serializers/dashboard.py` (`DashboardSerializer`) |
-| Сериализатор порядка | `apps/users/serializers/dashboard.py` |
-| Поле `dashboards` | `apps/users/serializers/user.py`, `apps/users/serializers/role.py` |
-| Эндпоинты | `apps/main/views/dashboard.py`; «Мои дашборды» — `apps/users/views/dashboards.py`, `apps/users/urls.py` |
-| Защита от удаления | `apps/main/views/dashboard.py` (`ensure_not_linked_to_room_types`) |
-| Тесты | `apps/main/tests/test_dashboard.py`, `apps/users/tests/test_dashboards.py` |
+| Models | `apps/users/models.py` (`User.dashboards`, `Role.dashboards`, `DashboardPosition`) |
+| Migration | `apps/users/migrations/0015_role_dashboards_user_dashboards_dashboardposition_and_more.py` |
+| Serializer with owners | `apps/main/serializers/dashboard.py` (`DashboardSerializer`) |
+| Order serializer | `apps/users/serializers/dashboard.py` |
+| The `dashboards` field | `apps/users/serializers/user.py`, `apps/users/serializers/role.py` |
+| Endpoints | `apps/main/views/dashboard.py`; "My dashboards": `apps/users/views/dashboards.py`, `apps/users/urls.py` |
+| Deletion guard | `apps/main/views/dashboard.py` (`ensure_not_linked_to_room_types`) |
+| Tests | `apps/main/tests/test_dashboard.py`, `apps/users/tests/test_dashboards.py` |

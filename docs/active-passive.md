@@ -814,7 +814,7 @@ On every 30-second iteration:
 
 | Emoji | Alert                | Meaning                                    |
 | ----- | -------------------- | ------------------------------------------ |
-| 👁     | watchdog запущен     | Service started on a node                  |
+| 👁     | watchdog started     | Service started on a node                  |
 | 🚨    | FAILOVER             | Node became Leader, activation starting    |
 | ✅    | ACTIVE               | Node fully activated, DNS switched         |
 | ♻️    | restoring to passive | Peer recovered, self-deactivation started  |

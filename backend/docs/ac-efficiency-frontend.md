@@ -1,12 +1,12 @@
-# Виджет эффективности кондиционеров
+# AC efficiency widget
 
-Показывает, насколько температура в номерах отличается от той, которую просят гости.
-Данные идут по WebSocket: расчёт месяца для большого отеля занимает секунды, поэтому график приходит
-частями и заполняется справа налево, от свежих дней к старым.
+Shows how far the room temperature is from the one the guests ask for.
+The data comes over WebSocket: a month of a large hotel takes seconds to calculate, so the chart arrives
+in parts and fills from right to left, from recent days to older ones.
 
-Сокет общий: `wss://<api-host>/api/ws/v2/?token=<access>`, стрим `ac_efficiency`. Отель берётся из токена.
+The socket is shared: `wss://<api-host>/api/ws/v2/?token=<access>`, stream `ac_efficiency`. The hotel is taken from the token.
 
-## Подписка
+## Subscription
 
 ```json
 {
@@ -19,35 +19,35 @@
 }
 ```
 
-- `request_id` свой у каждого виджета, по нему различаются ответы.
-- Сменились период или фильтры: отправьте `list_subscribe` с тем же `request_id`, прежний расчёт
-  остановится, даже если новый запрос вернёт `400`. Одно сообщение от старой подписки может успеть прийти, поэтому сверяйте `data.period`.
-- Виджет закрыли: `list_unsubscribe` с тем же `request_id`.
+- Each widget has its own `request_id`, which tells the replies apart.
+- When the period or filters change, send `list_subscribe` with the same `request_id`: the previous calculation
+  stops even if the new request returns `400`. One message of the old subscription may still arrive, so check `data.period`.
+- When the widget is closed, send `list_unsubscribe` with the same `request_id`.
 
-### Параметры (`query_params`)
+### Parameters (`query_params`)
 
-Все необязательны, `{}` даст последние 24 часа по всем номерам.
+All of them are optional, `{}` gives the last 24 hours for all rooms.
 
-| Поле | По умолчанию | Описание |
+| Field | Default | Description |
 |---|---|---|
-| `period` | `"24h"` | `24h`, `7d` или `30d` |
-| `room_types` | `[]` | id типов номеров |
-| `rooms` | `[]` | id номеров. Вместе с `room_types` нельзя |
-| `excluded_rooms` | `[]` | id номеров, которые не учитываются |
-| `only_checked_in` | `true` | только время, когда в номере жил гость |
-| `only_ac_on` | `true` | только время, когда кондиционер включён |
-| `ac_on_tag` | `"AC ON OFF"` | тег включения |
-| `setpoint_tag` | `"AC Setpoint"` | тег заданной температуры |
-| `room_temp_tag` | `"Room Temperature"` | тег температуры в номере |
-| `outdoor_device`, `outdoor_tag` | `null` | уличный датчик; задаются только вместе |
-| `timezone` | `TIME_ZONE` сервера | пояс отеля (`Europe/Athens`): по нему режутся сутки |
+| `period` | `"24h"` | `24h`, `7d` or `30d` |
+| `room_types` | `[]` | room type ids |
+| `rooms` | `[]` | room ids. Cannot be combined with `room_types` |
+| `excluded_rooms` | `[]` | ids of rooms to leave out |
+| `only_checked_in` | `true` | only the time when a guest was staying in the room |
+| `only_ac_on` | `true` | only the time when the AC is on |
+| `ac_on_tag` | `"AC ON OFF"` | on/off tag |
+| `setpoint_tag` | `"AC Setpoint"` | setpoint tag |
+| `room_temp_tag` | `"Room Temperature"` | room temperature tag |
+| `outdoor_device`, `outdoor_tag` | `null` | outdoor sensor; can only be set together |
+| `timezone` | the server's `TIME_ZONE` | the hotel's time zone (`Europe/Athens`), used to split the days |
 
-Если `room_types` и `rooms` пусты, берутся все номера. Удалённые и чужие номера молча пропускаются.
-Настройки виджета хранятся в `Dashboard.configuration`, отдельного запроса для них нет.
+If `room_types` and `rooms` are empty, all rooms are used. Deleted rooms and rooms of other hotels are silently skipped.
+The widget settings are stored in `Dashboard.configuration`, there is no separate request for them.
 
-## Сообщения
+## Messages
 
-Каждое сообщение содержит полное состояние: заменяйте данные целиком, не склеивайте.
+Every message holds the complete state: replace the data as a whole, do not merge it.
 
 ```json
 {
@@ -87,53 +87,53 @@
 }
 ```
 
-Порядок:
+Order:
 
-1. Сразу после подписки приходит то, что уже есть в кеше. Если кеш пуст, `points` пуст, `progress` 0.
-2. Пока `loading: true`, приходят новые сообщения, и точек становится больше. `progress` — проценты.
-   `summary` считается только по загруженным точкам, поэтому до конца загрузки меняется.
-3. `loading: false` — всё загружено. Дальше раз в минуту приходит обновление, уже без промежуточных.
+1. Right after the subscription comes whatever is already cached. If the cache is empty, `points` is empty and `progress` is 0.
+2. While `loading: true`, new messages keep coming with more and more points. `progress` is a percentage.
+   `summary` covers only the loaded points, so it changes until the load ends.
+3. `loading: false` means everything is loaded. After that an update comes every minute, without partial results.
 
-Ошибки: `response_status: 400` — неверные параметры, подписки нет. `500` — расчёт не удался,
-сервер сам повторит через минуту.
+Errors: `response_status: 400` means invalid parameters and no subscription. `500` means the calculation failed,
+the server retries by itself in a minute.
 
-- Ось времени стройте от `start` на весь период: в `points` попадают только загруженные интервалы.
-- `points[].ts` — начало интервала. После загрузки для `24h` это 24 точки по часу, для `7d` — 56 по 3 часа,
-  для `30d` — 30 календарных дней. Последний интервал ещё не закончился.
-- `null` вместо температуры — в этом интервале нет подходящих данных. Рисуйте разрыв, а не ноль.
-- `outdoor_temp` — `null`, пока датчик не настроен или молчит.
-- `rooms` и `hours` — сколько номеров и номеро-часов вошло в расчёт. Числа `rooms` по точкам
-  не складываются в `summary.rooms`: один номер попадает во много интервалов.
-- `deviation` — среднее от |`room_temp` − `setpoint`|. Это не разность двух средних: +3° в одном
-  номере и −3° в другом дают `deviation` 3, хотя средние совпадут.
+- Build the time axis from `start` for the whole period: `points` contains only the loaded intervals.
+- `points[].ts` is the start of the interval. After the load, `24h` has 24 hourly points, `7d` has 56 points of 3 hours,
+  `30d` has 30 calendar days. The last interval is not over yet.
+- `null` instead of a temperature means the interval has no suitable data. Draw a gap, not a zero.
+- `outdoor_temp` is `null` while the sensor is not configured or is silent.
+- `rooms` and `hours` tell how many rooms and room-hours the calculation covers. The `rooms` of the points
+  do not add up to `summary.rooms`: one room falls into many intervals.
+- `deviation` is the average of |`room_temp` − `setpoint`|. It is not the difference of the two averages: +3° in one
+  room and −3° in another give a `deviation` of 3, although the averages are equal.
 
-Для графика: `room_temp` — линия «House avg», `setpoint` ± 1 — полоса «Target», `outdoor_temp` — «Outdoor».
+For the chart: `room_temp` is the "House avg" line, `setpoint` ± 1 is the "Target" band, `outdoor_temp` is "Outdoor".
 
-## Как считается
+## How it is calculated
 
-- Средние взвешены по времени: значение тега действует, пока не пришло следующее.
-- Кондиционер включён, только если тег равен `1` или `true`.
-- Не учитываются температура в номере вне 5–50°, setpoint вне 10–35°, улица вне ±60°.
-- Устройство, которое не присылало ни одного из трёх тегов больше 24 часов, выпадает из расчёта.
-- Отменённая бронь проживанием не считается: у такой записи нет отметок о заезде и выезде.
-  Выехавший гость без даты `check_out` тоже пропускается: неизвестно, когда он уехал.
-- Проживание берётся из `check_in` и `check_out` гостя. `check_out` плановый, поэтому при раннем
-  выезде после него ещё считается, что гость живёт. Невыехавший гость считается живущим до сих пор.
+- Averages are weighted by time: a tag value holds until the next one arrives.
+- The AC is on only if the tag is `1` or `true`.
+- Room temperatures outside 5–50°, setpoints outside 10–35° and outdoor temperatures outside ±60° are ignored.
+- A device that has sent none of the three tags for more than 24 hours drops out of the calculation.
+- A cancelled booking does not count as a stay: such a record has no check-in or check-out marks.
+  A guest who left without a `check_out` date is skipped too: it is not known when they left.
+- A stay is taken from the guest's `check_in` and `check_out`. `check_out` is the planned one, so after an early
+  departure the guest still counts as staying until then. A guest who has not checked out counts as staying until now.
 
-## Известные ограничения
+## Known limitations
 
-- **Переезд гостя.** История переездов не хранится, поэтому всё проживание относится к новому номеру.
-- **Замена или перенос контроллера.** Телеметрия относится к номеру, в котором устройство стоит сейчас:
-  после удаления устройства его прошлые данные пропадают, после переноса уходят в новый номер.
-- **Перевод часов на зимнее время.** График за `7d` может около часа отдавать `500`, потом сам
-  восстанавливается.
-- **Пояса со сдвигом 30 или 45 минут** (например, `Asia/Kolkata`). Точки `24h` и `7d` смещены на часть
-  часа, последняя может быть пустой; у `30d` на часть часа сдвинуты границы суток.
+- **Guest moves.** The history of moves is not stored, so the whole stay belongs to the new room.
+- **Replacing or moving a controller.** Telemetry belongs to the room the device is in now:
+  after a device is deleted its past data disappears, after a move it goes to the new room.
+- **Switch to winter time.** The `7d` chart may return `500` for about an hour, then it recovers
+  by itself.
+- **Time zones offset by 30 or 45 minutes** (for example `Asia/Kolkata`). `24h` and `7d` points are shifted by part of
+  an hour, and the last one may be empty; for `30d` the day boundaries are shifted by part of an hour.
 
-## Скорость
+## Speed
 
-Завершённые дни хранятся в кеше (`AC_EFFICIENCY_CACHE_TTL`), текущий пересчитывается раз в минуту.
-Смена номеров, типов, периода и пояса обычно отвечает сразу. Смена тегов и флагов `only_*` запускает
-загрузку заново. Если один и тот же виджет открыли несколько человек, расчёт выполняется один раз.
-Если виджет закрыли или сменили фильтр во время загрузки, начатая порция досчитывается и остаётся в кеше.
-Одновременно процесс считает не больше двух порций, остальные ждут.
+Finished days are cached (`AC_EFFICIENCY_CACHE_TTL`), the current one is recalculated every minute.
+Changing rooms, types, period or time zone usually answers at once. Changing the tags or the `only_*` flags starts
+the load anew. If several people have the same widget open, the calculation runs once.
+If the widget is closed or a filter changes during a load, the started portion is finished and stays in the cache.
+A process calculates at most two portions at a time, the rest wait.

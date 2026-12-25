@@ -1,80 +1,80 @@
-# Hoteza ↔ GRMS: Value Mapping — реализация и API
+# Hoteza ↔ GRMS: Value Mapping, implementation and API
 
 Oct 28, 2026 · <https://room.io>
 
-## Обзор
+## Overview
 
-GRMS теперь отдаёт Hoteza значения тегов в формате Hoteza и принимает от неё значения в том же формате. Пересчёт задаётся профилями маппинга отеля, а не кодом. Готовы этапы 1–3.
+GRMS now gives Hoteza tag values in the Hoteza format and accepts values from it in the same format. The conversion is defined by the hotel's mapping profiles, not by code. Stages 1–3 are done.
 
-| Этап              | Что сделано                                                                                               | Статус   |
+| Stage             | What is done                                                                                              | Status   |
 | ----------------- | --------------------------------------------------------------------------------------------------------- | -------- |
-| 1. Движок         | Чистые функции пересчёта значений и проверка правил: `services/mapping/`                                  | Готово   |
-| 2. Модели и API   | Профили, правила, миграции, REST API                                                                      | Готово   |
-| 3. Подключение    | Tags API (`GET`/`PUT`) и WebSocket (`room_tags`, `tag`) отдают и принимают значения в формате интегратора | Готово   |
-| Ревью             | 9 замечаний code review исправлены: общие `TagType`, `RESTRICT`, целые границы диапазонов и др.           | Готово   |
-| Правила по тегу   | Правило привязано к именам тегов (`tag_names`), а не к `TagType`; переопределения и тестовый прогон удалены | Готово |
-| Области профилей  | Профили `room_type` и `device` рядом с профилем интеграции: правило ищется device → room_type → tenant   | Готово   |
-| Несколько целей   | Профиль `room_type`/`device` охватывает несколько типов комнат или устройств (`room_types`, `devices`)    | Готово   |
-| Composite Mapping | Одно значение интегратора из нескольких тегов, обратная запись цепочкой RPC, виртуальные теги             | Готово   |
-| Test Mapping API  | `POST mapping-test/`: прогон любого правила без сохранения и без RPC                                      | Готово   |
-| 4. Профиль Hoteza | Готовый профиль Hoteza как fixture или management command                                                 | Не начат |
+| 1. Engine         | Pure functions for value conversion and rule validation: `services/mapping/`                              | Done     |
+| 2. Models and API | Profiles, rules, migrations, REST API                                                                     | Done     |
+| 3. Integration    | Tags API (`GET`/`PUT`) and WebSocket (`room_tags`, `tag`) return and accept values in the integrator's format | Done |
+| Review            | 9 code review findings fixed: shared `TagType`, `RESTRICT`, integer range bounds and others               | Done     |
+| Rules by tag      | A rule is bound to tag names (`tag_names`), not to a `TagType`; overrides and the test run were removed   | Done     |
+| Profile scopes    | `room_type` and `device` profiles next to the integration's one: a rule is looked up device → room_type → tenant | Done |
+| Several targets   | A `room_type`/`device` profile covers several room types or devices (`room_types`, `devices`)             | Done     |
+| Composite Mapping | One integrator value from several tags, writing back with a chain of RPCs, virtual tags                   | Done     |
+| Test Mapping API  | `POST mapping-test/`: a run of any rule without saving and without RPC                                    | Done     |
+| 4. Hoteza profile | A ready Hoteza profile as a fixture or management command                                                 | Not started |
 
-Если у интеграции нет профиля, всё работает как раньше: значения уходят и приходят в формате GRMS.
+If an integration has no profile, everything works as before: values go out and come in in the GRMS format.
 
-## Как это работает
+## How it works
 
-Каждое значение тега проходит через правило, в `tag_names` которого есть имя тега (ключ атрибута или телеметрии), из профиля интеграции или его профилей для типа комнаты и устройства.
+Each tag value goes through the rule whose `tag_names` contains the tag name (an attribute or telemetry key), from the integration's profile or its profiles for the room type and device.
 
-- **Профиль (`MappingProfile`)** — набор правил одного интегратора (например, `hoteza`) в рамках отеля. `name` уникально в отеле.
-- **Правило (`MappingRule`)** — как значение тегов с именами из `tag_names` переводится в формат интегратора и обратно, на любом устройстве. Одно правило может охватывать несколько тегов (`["dimmer", "dimmer_2"]`), но имя тега входит не больше чем в одно правило профиля. Два тега одного типа на одном устройстве могут получить разные правила или одно общее.
-- **Привязка** — поле `mapping_profile` у интеграции. Подключается только профиль области `tenant` того же интегратора, что и интеграция. Новый профиль `tenant` привязывается к активной интеграции своего интегратора сам, если у неё профиля ещё нет; заменить уже привязанный — только явным `PUT integration/<id>/`.
-- **Область (`scope`)** — `tenant` (по умолчанию), `room_type` или `device`. Профиль `room_type`/`device` указывает свои цели — один или несколько типов комнат (`room_types`) или устройств (`devices`) — и действует на интеграцию своего интегратора в отеле — подключать его не нужно. Цель входит не больше чем в один профиль интегратора в отеле (гарантирует БД). В таком профиле достаточно правил, которые отличаются от профиля интеграции. Частные профили работают, только пока у интеграции есть `mapping_profile`: `null` выключает маппинг целиком.
+- **Profile (`MappingProfile`)**: a set of rules of one integrator (for example `hoteza`) within a hotel. `name` is unique within the hotel.
+- **Rule (`MappingRule`)**: how the value of tags named in `tag_names` is converted to the integrator's format and back, on any device. One rule can cover several tags (`["dimmer", "dimmer_2"]`), but a tag name belongs to at most one rule of a profile. Two tags of the same type on one device can have different rules or a shared one.
+- **Attachment**: the `mapping_profile` field of the integration. Only a profile with the `tenant` scope and the same integrator as the integration can be attached. A new `tenant` profile attaches itself to the active integration of its integrator if that has no profile yet; an attached one can only be replaced with an explicit `PUT integration/<id>/`.
+- **Scope (`scope`)**: `tenant` (default), `room_type` or `device`. A `room_type`/`device` profile names its targets, one or several room types (`room_types`) or devices (`devices`), and applies to its integrator's integration in the hotel; it does not need to be attached. A target belongs to at most one profile of the integrator in the hotel (guaranteed by the database). Such a profile only needs the rules that differ from the integration's profile. Specific profiles work only while the integration has a `mapping_profile`: `null` turns the mapping off entirely.
 
-Правило тега ищется по цепочке: профиль устройства тега → профиль типа его комнаты → профиль интеграции; берётся первое правило, где есть имя тега. Тег без правила во всей цепочке идёт без изменений, так что исключить тег везде — убрать его правило из профиля интеграции. Исключить тег только для устройства или типа комнаты нельзя: частный профиль может заменить правило, но не отменить его. Правило ищется по имени тега, атрибут `TAG_TYPES` для этого не нужен. Из `TAG_TYPES`, как и раньше, берутся `tag_type` и `tag_ranges`: без записи значение всё равно пересчитывается, а `tag_ranges` остаётся `null`.
+The rule of a tag is looked up along a chain: the profile of the tag's device → the profile of the type of its room → the profile of the integration; the first rule containing the tag name is used. A tag without a rule in the whole chain goes unchanged, so to exclude a tag everywhere, remove its rule from the integration's profile. A tag cannot be excluded for one device or room type only: a specific profile can replace a rule but not cancel it. The rule is found by the tag name, the `TAG_TYPES` attribute is not needed for that. `tag_type` and `tag_ranges` still come from `TAG_TYPES`: without an entry the value is converted anyway, and `tag_ranges` stays `null`.
 
-**Чтение** (`GET /tags/<room_id>/`, `GET /tag/<id>/`, WebSocket `room_tags` и `tag`): `value` и `tag_ranges` пересчитываются в формат интегратора, `tag_name` и `tag_type` остаются как в GRMS. Значение, которое правило не может перевести, уходит как `null`.
+**Reading** (`GET /tags/<room_id>/`, `GET /tag/<id>/`, WebSocket `room_tags` and `tag`): `value` and `tag_ranges` are converted to the integrator's format, `tag_name` and `tag_type` stay as in GRMS. A value the rule cannot convert goes out as `null`.
 
-**Запись** (`PUT /tag/<id>/`): значение от интегратора переводится в значение GRMS и проверяется по `tag_ranges` устройства до отправки RPC. Потом, как и раньше: сначала RPC на устройство, сохранение только при успехе.
+**Writing** (`PUT /tag/<id>/`): the integrator's value is converted to a GRMS value and checked against the device's `tag_ranges` before the RPC is sent. Then, as before: first the RPC to the device, saved only on success.
 
-Правила читаются на каждый запрос и на каждую отправку в WebSocket, поэтому правки применяются сразу, без переподключения.
+Rules are read on every request and on every WebSocket push, so edits apply at once, without reconnecting.
 
 ```mermaid
 flowchart LR
-    H[Hoteza] -- "PUT value (формат Hoteza)" --> API[Tags API / WebSocket]
-    API -- "GET / push (формат Hoteza)" --> H
+    H[Hoteza] -- "PUT value (Hoteza format)" --> API[Tags API / WebSocket]
+    API -- "GET / push (Hoteza format)" --> H
     API <--> M[TagMapper]
-    M -- "to_grms → RPC" --> D[Устройство]
-    D -- "значение GRMS → to_external" --> M
-    R["Правило по имени тега:<br/>device → room_type → tenant"] -.-> M
+    M -- "to_grms → RPC" --> D[Device]
+    D -- "GRMS value → to_external" --> M
+    R["Rule by tag name:<br/>device → room_type → tenant"] -.-> M
 ```
 
-И запись, и чтение идут через один `TagMapper`; правила профиля интеграции и частных профилей её интегратора читаются свежими на каждый запрос.
+Both reading and writing go through one `TagMapper`; the rules of the integration's profile and of its integrator's specific profiles are read fresh on every request.
 
-## Формат правила
+## Rule format
 
-Правило — JSON-объект в массиве `rules` профиля. В правилах «GRMS» — значение в нашей системе, «external» — значение для интегратора.
+A rule is a JSON object in the profile's `rules` array. In rules, "GRMS" is the value in our system and "external" is the value for the integrator.
 
-| Поле                  | Обязательно   | Значения                                                                                                                                             |
+| Field                 | Required      | Values                                                                                                                                               |
 | --------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tag_names`           | да            | Непустой список ключей атрибутов или телеметрии, каждый до 255 символов. Имя тега входит не больше чем в одно правило профиля                       |
-| `external.value_type` | да            | `integer`, `number`, `string`, `boolean` — тип значения у интегратора                                                                                |
-| `transform`           | да            | Способ пересчёта, см. ниже                                                                                                                           |
-| `direction`           | нет, `both`   | `both` — в обе стороны; `to_external` — только чтение (PUT даст 400); `to_grms` — только запись (чтение отдаёт значение GRMS)                        |
-| `on_invalid`          | нет, `reject` | Что делать с недопустимым значением при записи: `reject` — 400; `skip` — пропустить; `clamp` — подтянуть к ближайшему допустимому (только для чисел); `const` — записать `on_invalid_value` |
-| `on_invalid_value`    | при `const`   | Значение GRMS, которое уходит на устройство вместо недопустимого. Обязательно при `on_invalid: const`, при других `on_invalid` должно отсутствовать |
+| `tag_names`           | yes           | Non-empty list of attribute or telemetry keys, up to 255 characters each. A tag name belongs to at most one rule of the profile                     |
+| `external.value_type` | yes           | `integer`, `number`, `string`, `boolean`: the type of the integrator's value                                                                         |
+| `transform`           | yes           | The conversion method, see below                                                                                                                     |
+| `direction`           | no, `both`    | `both`: both ways; `to_external`: read only (PUT gives 400); `to_grms`: write only (reading returns the GRMS value)                                  |
+| `on_invalid`          | no, `reject`  | What to do with an invalid value on write: `reject`: 400; `skip`: skip it; `clamp`: pull it to the nearest allowed one (numbers only); `const`: write `on_invalid_value` |
+| `on_invalid_value`    | with `const`  | The GRMS value sent to the device instead of an invalid one. Required with `on_invalid: const`, must be absent with any other `on_invalid`          |
 
-**Типы `transform`:**
+**`transform` types:**
 
-| `type`        | Поля                                                                            | Когда применять                                                                                                   |
+| `type`        | Fields                                                                          | When to use                                                                                                       |
 | ------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `enum`        | `map`: список `{"grms": …, "external": …}`                                      | Фиксированные значения: скорость вентилятора, режим, вкл/выкл                                                     |
-| `range`       | `grms`: `{min, max, step?}`, `external`: `{min, max, step?}`, `invert?`         | Линейная шкала: диммер 0–255 ↔ 0–100                                                                              |
-| `linear`      | `ops`: список `{"op": "multiply"\|"divide"\|"add"\|"subtract", "value": число}` | Единицы измерения: десятые доли градуса → градусы. Обратный пересчёт строится сам                                 |
-| `passthrough` | —                                                                               | Значение совпадает, нужно только привести тип                                                                     |
+| `enum`        | `map`: a list of `{"grms": …, "external": …}`                                   | Fixed values: fan speed, mode, on/off                                                                             |
+| `range`       | `grms`: `{min, max, step?}`, `external`: `{min, max, step?}`, `invert?`         | A linear scale: dimmer 0–255 ↔ 0–100                                                                              |
+| `linear`      | `ops`: a list of `{"op": "multiply"\|"divide"\|"add"\|"subtract", "value": number}` | Units: tenths of a degree → degrees. The reverse conversion is built automatically                            |
+| `passthrough` | —                                                                               | The value is the same, only its type has to be converted                                                          |
 
-`range` и `linear` требуют числового `value_type`. Для `integer` результат округляется половиной вверх, а границы диапазонов в `tag_ranges` — внутрь (`"0-49.8"` → `"0-49"`). Числа, сохранённые строкой (`"22"`), принимаются как числа; в `enum` типы сравниваются строго (`"1"` ≠ `1`, но `1.0` = `1`).
+`range` and `linear` require a numeric `value_type`. For `integer` the result is rounded half up, and range bounds in `tag_ranges` are rounded inwards (`"0-49.8"` → `"0-49"`). Numbers stored as a string (`"22"`) are accepted as numbers; in `enum` types are compared strictly (`"1"` ≠ `1`, but `1.0` = `1`).
 
-Пример профиля с двумя правилами:
+An example of a profile with two rules:
 
 ```json
 {
@@ -107,46 +107,46 @@ flowchart LR
 }
 ```
 
-## API для фронта
+## API for the frontend
 
-Все эндпоинты лежат под `/api/v1/services/`, требуют JWT (`Authorization: Bearer …`) и работают только с данными отеля пользователя. Чужой объект отвечает 404. В Swagger они в разделе **services**.
+All endpoints are under `/api/v1/services/`, require a JWT (`Authorization: Bearer …`) and work only with data of the user's hotel. Another hotel's object answers 404. In Swagger they are in the **services** section.
 
-| Метод и путь                             | Что делает                                            | Право                                |
+| Method and path                          | What it does                                          | Permission                           |
 | ---------------------------------------- | ----------------------------------------------------- | ------------------------------------ |
-| `GET mapping-profiles/`                  | Список профилей с правилами                           | `view_mappingprofile`                |
-| `POST mapping-profiles/`                 | Создать профиль с правилами                           | `add_mappingprofile`                 |
-| `GET mapping-profiles/<id>/`             | Один профиль                                          | `view_mappingprofile`                |
-| `PUT mapping-profiles/<id>/`             | Заменить профиль и **все** его правила                | `change_mappingprofile`              |
-| `DELETE mapping-profiles/<id>/`          | Удалить; у интеграций `mapping_profile` станет `null` | `delete_mappingprofile`              |
-| `POST mapping-test/`                     | Прогнать правило без сохранения и без RPC             | `view_mappingprofile`                |
-| `PUT integration/<id>/`                  | Новое поле `mapping_profile` (id профиля или `null`)  | `change_integration`                 |
+| `GET mapping-profiles/`                  | List of profiles with rules                           | `view_mappingprofile`                |
+| `POST mapping-profiles/`                 | Create a profile with rules                           | `add_mappingprofile`                 |
+| `GET mapping-profiles/<id>/`             | One profile                                           | `view_mappingprofile`                |
+| `PUT mapping-profiles/<id>/`             | Replace the profile and **all** its rules             | `change_mappingprofile`              |
+| `DELETE mapping-profiles/<id>/`          | Delete; `mapping_profile` of integrations becomes `null` | `delete_mappingprofile`           |
+| `POST mapping-test/`                     | Run a rule without saving and without RPC             | `view_mappingprofile`                |
+| `PUT integration/<id>/`                  | New field `mapping_profile` (profile id or `null`)    | `change_integration`                 |
 
-Права с префиксом `services.`; без них — 403. Админам отелей их выдаёт `./manage.py give_perms`.
+The permissions have the `services.` prefix; without them: 403. Hotel admins get them from `./manage.py give_perms`.
 
-### Список
+### List
 
-Ответ `{"count": N, "results": […]}`. Параметры: `page` (с 1), `size` (по умолчанию 50, максимум 500), `search` (подстрока в `name`), `integrator` (имя интегратора), `sort_by`: `name`, `-name`, `created_at`, `-created_at` (по умолчанию `name`), `scope` (`tenant`, `room_type`, `device`), `room_type` и `device` (id цели — профиль, в который она входит).
+The response is `{"count": N, "results": […]}`. Parameters: `page` (from 1), `size` (default 50, maximum 500), `search` (substring in `name`), `integrator` (integrator name), `sort_by`: `name`, `-name`, `created_at`, `-created_at` (default `name`), `scope` (`tenant`, `room_type`, `device`), `room_type` and `device` (target id: the profile it belongs to).
 
-### Профиль
+### Profile
 
-Тело `POST`/`PUT` — как в примере из раздела «Формат правила». Ответ добавляет `id`, `integrations` (id интеграций, которые используют профиль), `created_at`, `updated_at`, а в каждом правиле подставлены значения по умолчанию (`direction: "both"`, `on_invalid: "reject"`).
+The `POST`/`PUT` body is as in the example in the "Rule format" section. The response adds `id`, `integrations` (ids of the integrations using the profile), `created_at`, `updated_at`, and every rule has the default values filled in (`direction: "both"`, `on_invalid: "reject"`).
 
-При сохранении проверяется:
+Checked on save:
 
-- `name` уникально в отеле; `integrator` существует.
-- Имя тега не повторяется ни внутри правила, ни между правилами профиля: правило тега находится по имени, отдельного `id` у правила нет.
-- Структура каждого правила верна. Значения `grms` при сохранении не сверяются с диапазонами: у разных устройств они свои. При записи результат проверяется по `tag_ranges` тега из `TAG_TYPES`.
-- `scope` и цели согласованы: у `tenant` пустые `room_types` и `devices`; у `room_type` непустой `room_types`, у `device` — `devices`. Ошибка — 400 в поле, которое не подходит. Повторы id в списке схлопываются.
-- Ни одна цель не входит в другой профиль этого интегратора в отеле: 400 в `room_types` или `devices`, по строке на каждую занятую цель — `"Device <id> already belongs to the integrator's profile '<name>'."`. Если цель заняли параллельным сохранением между проверкой и записью — тоже 400 в этом поле, а не 500.
-- При `PUT`: профиль не используется интеграциями другого интегратора, а профиль, подключённый к интеграции, остаётся `tenant`. `scope`, которого нет в теле, сохраняется; переданный список целей заменяет сохранённый целиком, а без списка цели остаются прежними, если область не меняется. При смене области цели прежней области удаляются.
-- Удалённый тип комнаты или устройство пропадает из профиля. Профиль без целей ни на что не действует; следующий `PUT` потребует указать цели.
-- `DELETE` профиля `tenant` частные профили не трогает: они снова начнут действовать, как только к интеграции подключат любой профиль этого интегратора.
+- `name` is unique within the hotel; `integrator` exists.
+- A tag name is not repeated within a rule or across the rules of the profile: the rule of a tag is found by name, a rule has no `id` of its own.
+- The structure of each rule is valid. `grms` values are not checked against ranges on save: different devices have different ones. On write the result is checked against `tag_ranges` of the tag from `TAG_TYPES`.
+- `scope` and the targets agree: `tenant` has empty `room_types` and `devices`; `room_type` has non-empty `room_types`, `device` has `devices`. An error is a 400 in the field that does not fit. Repeated ids in a list are collapsed.
+- No target belongs to another profile of this integrator in the hotel: 400 in `room_types` or `devices`, one line per taken target, `"Device <id> already belongs to the integrator's profile '<name>'."`. If a parallel save took the target between the check and the write, that is also a 400 in this field, not a 500.
+- On `PUT`: the profile is not used by integrations of another integrator, and a profile attached to an integration stays `tenant`. A `scope` missing from the body is kept; a sent list of targets replaces the stored one entirely, and without a list the targets stay as they were if the scope does not change. When the scope changes, the targets of the previous scope are removed.
+- A deleted room type or device disappears from the profile. A profile without targets affects nothing; the next `PUT` will require targets.
+- `DELETE` of a `tenant` profile does not touch the specific profiles: they start working again as soon as any profile of this integrator is attached to the integration.
 
-Пример профиля для устройства, где температура отдаётся в °C без пересчёта, а остальные теги берутся из `hoteza`:
+An example of a device profile where the temperature is returned in °C without conversion and the other tags come from `hoteza`:
 
 ```json
 {
-  "name": "Hoteza, номер 101",
+  "name": "Hoteza, room 101",
   "integrator": "hoteza",
   "scope": "device",
   "devices": ["30c2dbba-db57-4cbf-b722-6312f46e3b48"],
@@ -160,7 +160,7 @@ flowchart LR
 }
 ```
 
-Ошибки — стандартный 400 DRF. Ошибки одного правила приходят по его индексу в массиве:
+Errors are the standard DRF 400. Errors of a single rule come at its index in the array:
 
 ```json
 {
@@ -175,55 +175,55 @@ flowchart LR
 }
 ```
 
-Ошибки профиля целиком — списком строк: `{"rules": ["Duplicate tag names: ['fanSpeed']."]}`.
+Errors of the profile as a whole come as a list of strings: `{"rules": ["Duplicate tag names: ['fanSpeed']."]}`.
 
-### Интеграция
+### Integration
 
-`PUT integration/<id>/` принимает `mapping_profile`. Не передали поле — профиль остаётся. Профиль другого интегратора или профиль области `room_type`/`device` дают 400 в `mapping_profile`.
+`PUT integration/<id>/` accepts `mapping_profile`. If the field is not sent, the profile stays. A profile of another integrator or one with the `room_type`/`device` scope gives a 400 in `mapping_profile`.
 
-Типы тегов с маппингом больше не связаны: `PUT`/`DELETE tag-types/<id>/` работают как до него.
+Tag types are no longer connected with the mapping: `PUT`/`DELETE tag-types/<id>/` work as they did before it.
 
-## Что меняется для Hoteza
+## What changes for Hoteza
 
-Адреса и форма ответов не меняются, меняются сами значения `value` и `tag_ranges`. Интеграция определяется по заголовкам `ClientToken` и `AccessToken` (для WebSocket — или `client_token`/`access_token` в query string).
+The addresses and the response shape do not change, only the `value` and `tag_ranges` values do. The integration is identified by the `ClientToken` and `AccessToken` headers (for WebSocket, or `client_token`/`access_token` in the query string).
 
-Пример тега `fanSpeed` в `GET /api/v1/services/tags/<room_id>/` при правиле из примера выше:
+An example of the `fanSpeed` tag in `GET /api/v1/services/tags/<room_id>/` with the rule from the example above:
 
-| Поле         | Без профиля                 | С профилем   |
+| Field        | Without a profile           | With a profile |
 | ------------ | --------------------------- | ------------ |
 | `tag_type`   | `"FCUSPEED"`                | `"FCUSPEED"` |
 | `value`      | `"Medium"`                  | `2`          |
 | `tag_ranges` | `["Low", "Medium", "High"]` | `[1, 2, 3]`  |
 
-`PUT /api/v1/services/tag/<id>/` с телом `{"value": 3}` отправит на устройство `"High"`. Возможные ответы:
+`PUT /api/v1/services/tag/<id>/` with the body `{"value": 3}` sends `"High"` to the device. Possible responses:
 
-| Случай                              | Ответ                                                                                                 |
+| Case                                | Response                                                                                              |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Устройство приняло                  | 200 `{"tag": {…}, "rpc": {…}}`, тег в формате Hoteza                                                  |
-| Устройство отказало или не ответило | 502, как раньше                                                                                       |
-| Значение не прошло правило          | 400 `{"value": ["…"], "code": "type" \| "direction" \| "unmapped" \| "invalid"}`, RPC не отправляется |
-| Правило с `on_invalid: skip`        | 200 `{"tag": {…}, "rpc": null, "skipped": true}`, тег не изменён                                      |
-| Правило с `on_invalid: clamp`       | Значение подтягивается к допустимому и записывается                                                   |
-| Правило с `on_invalid: const`       | На устройство уходит `on_invalid_value` правила; ответ как при успешной записи                        |
-| Composite-тег                       | Цепочка записей, см. «Обратное преобразование»; 409 `busy`, если цепочка этого тега уже идёт           |
+| The device accepted it              | 200 `{"tag": {…}, "rpc": {…}}`, the tag in the Hoteza format                                          |
+| The device refused or did not answer | 502, as before                                                                                       |
+| The value did not pass the rule     | 400 `{"value": ["…"], "code": "type" \| "direction" \| "unmapped" \| "invalid"}`, no RPC is sent      |
+| A rule with `on_invalid: skip`      | 200 `{"tag": {…}, "rpc": null, "skipped": true}`, the tag is not changed                              |
+| A rule with `on_invalid: clamp`     | The value is pulled to an allowed one and written                                                     |
+| A rule with `on_invalid: const`     | The rule's `on_invalid_value` goes to the device; the response is as for a successful write           |
+| A composite tag                     | A chain of writes, see "Reverse conversion"; 409 `busy` if a chain of this tag is already running     |
 
-Тело 400 — `{"value": ["…"], "code": "…", "field": "value"}` (`field` — у composite-тега путь вида `set.mode`, `inputs.mode`). Коды `code`: `type` — неверный тип значения; `direction` — правило не работает в эту сторону; `unmapped` — нет пары в enum; `invalid` — вне границ шкалы `range` или `tag_ranges` при `reject`.
+The 400 body is `{"value": ["…"], "code": "…", "field": "value"}` (for a composite tag `field` is a path like `set.mode`, `inputs.mode`). `code` values: `type`: wrong value type; `direction`: the rule does not work this way; `unmapped`: no pair in the enum; `invalid`: outside the `range` scale or `tag_ranges` with `reject`.
 
-Hoteza должна отличать пропущенную запись по флагу `skipped`: код ответа тот же, 200. Значение тега, которое нельзя перевести при чтении, приходит как `null`.
+Hoteza has to recognise a skipped write by the `skipped` flag: the response code is the same, 200. A tag value that cannot be converted on read comes as `null`.
 
 ## Composite Mapping
 
-Composite-правило собирает одно значение интегратора из нескольких тегов GRMS, а при записи раскладывает одно значение интегратора на упорядоченный список записей в теги. Пример Hoteza: `AC ON OFF` + `AC Mode` → `fcumode`.
+A composite rule builds one integrator value from several GRMS tags, and on write breaks one integrator value down into an ordered list of tag writes. A Hoteza example: `AC ON OFF` + `AC Mode` → `fcumode`.
 
 | `AC ON OFF` | `AC Mode` | `fcumode` |
 | ----------- | --------- | --------- |
-| 0           | любой     | 0         |
+| 0           | any       | 0         |
 | 1           | Heat      | 1         |
 | 1           | Cool      | 2         |
 
-Правила хранятся в поле профиля `composite_rules` (JSON-массив). Массив `rules` и его формат не меняются. Старые профили получают `composite_rules: []`. Если поле не передано в `PUT`, сохранённые composite-правила остаются.
+The rules are stored in the profile's `composite_rules` field (a JSON array). The `rules` array and its format do not change. Old profiles get `composite_rules: []`. If the field is not sent in `PUT`, the stored composite rules stay.
 
-### Формат
+### Format
 
 ```json
 {
@@ -249,30 +249,30 @@ Composite-правило собирает одно значение интегр
 }
 ```
 
-| Поле                 | Обязательно             | Значения                                                                                                                                                                 |
+| Field                | Required                | Values                                                                                                                                                                   |
 | -------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`                 | да                      | 1–64 символа: буквы, цифры, `_ . -`. Уникален в профиле, по нему правило перекрывается в частных профилях                                                                |
-| `output.tag_name`    | да                      | Имя выходного тега. Уникально среди composite-правил профиля, не входит в `tag_names` обычных правил и не совпадает ни с одним входом                                   |
-| `output.value_type`  | да                      | `integer`, `number`, `string`, `boolean`                                                                                                                                 |
-| `output.tag_type`    | нет                     | `tag_type` виртуального тега                                                                                                                                             |
-| `output.tag_ranges`  | нет                     | Допустимые значения выхода (в формате интегратора). Если заданы, ими проверяются все `value`. Если нет, берутся все значения условий и действий                          |
-| `inputs`             | да                      | Непустой список: `alias` (идентификатор, уникален), `tag_name`, `source` (`attribute` — CLIENT_SCOPE атрибут, `telemetry` — последняя телеметрия)                       |
-| `direction`          | нет, `both`             | `both`, `to_external` (только чтение), `to_grms` (только запись)                                                                                                         |
-| `conditions`         | для чтения              | Список `{when, value}`: `when` — alias → ограничение, `value` — значение интегратора                                                                                     |
-| `actions`            | для записи              | Список `{value, set}`: `set` — упорядоченные записи `{alias, value, required?}`. `value` действий уникальны. `required` по умолчанию `true`                               |
-| `on_no_match`        | нет, `reject`           | Нет подходящего условия или действия: `reject` — ошибка, `skip` — пропустить, `const` — отдать `default_value` (только для чтения)                                       |
-| `default_value`      | при `const`             | Значение интегратора для чтения, если ни одно условие не подошло                                                                                                         |
-| `on_missing`         | нет, `skip`             | Результат зависит от входа без значения: `skip` — `null`, `reject` — ошибка                                                                                              |
+| `id`                 | yes                     | 1–64 characters: letters, digits, `_ . -`. Unique within the profile, specific profiles override the rule by it                                                         |
+| `output.tag_name`    | yes                     | Name of the output tag. Unique among the profile's composite rules, not in `tag_names` of regular rules and not equal to any input                                      |
+| `output.value_type`  | yes                     | `integer`, `number`, `string`, `boolean`                                                                                                                                 |
+| `output.tag_type`    | no                      | `tag_type` of the virtual tag                                                                                                                                            |
+| `output.tag_ranges`  | no                      | Allowed output values (in the integrator's format). If set, all `value`s are checked against them. If not, all values of the conditions and actions are used            |
+| `inputs`             | yes                     | Non-empty list: `alias` (an identifier, unique), `tag_name`, `source` (`attribute`: a CLIENT_SCOPE attribute, `telemetry`: the latest telemetry)                       |
+| `direction`          | no, `both`              | `both`, `to_external` (read only), `to_grms` (write only)                                                                                                                |
+| `conditions`         | for reading             | A list of `{when, value}`: `when` is alias → constraint, `value` is the integrator's value                                                                               |
+| `actions`            | for writing             | A list of `{value, set}`: `set` is an ordered list of writes `{alias, value, required?}`. The `value`s of actions are unique. `required` is `true` by default            |
+| `on_no_match`        | no, `reject`            | No matching condition or action: `reject`: an error, `skip`: skip, `const`: return `default_value` (reading only)                                                       |
+| `default_value`      | with `const`            | The integrator's value for reading when no condition matched                                                                                                             |
+| `on_missing`         | no, `skip`              | The result depends on an input without a value: `skip`: `null`, `reject`: an error                                                                                       |
 
-**Ограничения в `when`:** литерал (равенство, типы строгие, как в `enum`: `"1"` ≠ `1`, но `1.0` = `1`), `{"in": [...]}` или `{"min": a, "max": b}` (включительно, любая граница может отсутствовать, числа-строки принимаются). Alias, которого нет в `when`, означает «любое значение».
+**Constraints in `when`:** a literal (equality, types are strict as in `enum`: `"1"` ≠ `1`, but `1.0` = `1`), `{"in": [...]}` or `{"min": a, "max": b}` (inclusive, either bound may be missing, numbers as strings are accepted). An alias missing from `when` means "any value".
 
-**Проверки при сохранении** (400, ошибки по индексу правила и пути поля):
+**Checks on save** (400, errors by rule index and field path):
 
-- уникальность `id`, `alias` и `output.tag_name`; выход не пересекается с обычными правилами профиля и с входами;
-- каждый alias в `when` и `set` объявлен в `inputs`; один тег (`source` + `tag_name`) не читается двумя входами;
-- `value` условий, действий и `default_value` соответствуют `value_type` и `output.tag_ranges`;
-- **нет конфликтующих условий**: два условия с разными `value` не могут совпасть ни на одном наборе значений (например, `{"power": 0}` и `{"mode": "Cool"}` пересекаются на `power=0, mode=Cool`). Условия с одинаковым `value` пересекаться могут;
-- **обратные действия согласованы с условиями**: если записи действия полностью определяют условие, оно должно давать то же значение (записать `2` и прочитать `1` нельзя).
+- `id`, `alias` and `output.tag_name` are unique; the output does not overlap with the profile's regular rules or with the inputs;
+- every alias in `when` and `set` is declared in `inputs`; one tag (`source` + `tag_name`) is not read by two inputs;
+- the `value`s of conditions and actions and `default_value` match `value_type` and `output.tag_ranges`;
+- **no conflicting conditions**: two conditions with different `value`s cannot both match any set of values (for example, `{"power": 0}` and `{"mode": "Cool"}` overlap at `power=0, mode=Cool`). Conditions with the same `value` may overlap;
+- **reverse actions agree with the conditions**: if the writes of an action fully determine a condition, it must give the same value (writing `2` and reading `1` is not allowed).
 
 ```json
 {
@@ -286,41 +286,41 @@ Composite-правило собирает одно значение интегр
 }
 ```
 
-Ошибки списка целиком приходят строками: `{"composite_rules": ["Composite rule ids ['fcumode'] repeat."]}`.
+Errors of the list as a whole come as strings: `{"composite_rules": ["Composite rule ids ['fcumode'] repeat."]}`.
 
-### Прямое преобразование (GRMS → интегратор)
+### Forward conversion (GRMS → integrator)
 
-При каждом чтении (`GET tags/<room_id>/`, `GET tag/<id>/`, WebSocket `room_tags`/`tag`) правило читает текущие значения всех входов **этой комнаты** и берёт `value` условия, которому они удовлетворяют. Пересчитывается при изменении любого входа, даже если остальные не менялись. Подписка `tag` на composite-тег реагирует на изменение входа на любом устройстве комнаты, в том числе добавленном в неё после подписки.
+On every read (`GET tags/<room_id>/`, `GET tag/<id>/`, WebSocket `room_tags`/`tag`) the rule reads the current values of all inputs **of this room** and takes the `value` of the condition they satisfy. It is recalculated when any input changes, even if the others did not. A `tag` subscription to a composite tag reacts to a change of an input on any device in the room, including one added to it after the subscription.
 
-Вход без значения (тега нет в комнате, значение `null` или тег с этим именем есть на нескольких устройствах комнаты) важен, только если без него ни одно условие не подошло. Поскольку условия не пересекаются, совпадение без этого входа однозначно: при `power = 0` значение `fcumode` будет `0`, даже если `AC Mode` отсутствует. Иначе действует `on_missing`. В Tags API значение, которое нельзя вычислить, уходит как `null` (как у обычных правил).
+An input without a value (the tag is not in the room, the value is `null`, or several devices in the room have a tag with this name) matters only if no condition matched without it. Since conditions do not overlap, a match without this input is unambiguous: with `power = 0` the value of `fcumode` is `0` even if `AC Mode` is missing. Otherwise `on_missing` applies. In the Tags API a value that cannot be computed goes out as `null` (as with regular rules).
 
-### Виртуальные теги
+### Virtual tags
 
-- Если в комнате есть **ровно один** физический тег с именем `output.tag_name` (для правила профиля `device` — на этом устройстве), composite вычисляет его `value`, `tag_ranges` и `updated_at` (время последнего изменения входов). `id` остаётся id физического тега.
-- Если тегов с этим именем в комнате несколько или он есть только на другом устройстве (для правила профиля `device`), composite не вычисляет ничего: виртуальный тег повторил бы имя, которое в комнате уже есть. В лог пишется предупреждение.
-- Иначе комната получает **виртуальный тег**, если в ней есть хотя бы один вход правила. Его поля: `id` (стабильный UUID: id комнаты XOR хеш `id` правила, по нему комната находится одним запросом), `tag_name`, `value`, `updated_at` (самое позднее время обновления среди входов), `tag_type` (из `output.tag_type`), `tag_ranges` и `"virtual": true`. Виртуальные теги идут в конце списка, по `tag_name`.
-- Виртуальный тег доступен везде, где обычный: `GET tags/<room_id>/`, `GET`/`PUT tag/<id>/`, WebSocket `room_tags` и `tag`. Подписка `tag` на composite-тег пересылает его при изменении любого входа на устройствах комнаты.
+- If the room has **exactly one** physical tag named `output.tag_name` (for a rule of a `device` profile, on that device), the composite computes its `value`, `tag_ranges` and `updated_at` (the time of the last input change). `id` stays the id of the physical tag.
+- If the room has several tags with this name, or only another device has it (for a rule of a `device` profile), the composite computes nothing: a virtual tag would repeat a name the room already has. A warning is logged.
+- Otherwise the room gets a **virtual tag** if it has at least one input of the rule. Its fields: `id` (a stable UUID: the room id XOR a hash of the rule `id`, the room is found by it in one query), `tag_name`, `value`, `updated_at` (the latest update time among the inputs), `tag_type` (from `output.tag_type`), `tag_ranges` and `"virtual": true`. Virtual tags go to the end of the list, by `tag_name`.
+- A virtual tag is available wherever a regular one is: `GET tags/<room_id>/`, `GET`/`PUT tag/<id>/`, WebSocket `room_tags` and `tag`. A `tag` subscription to a composite tag pushes it when any input on the room's devices changes.
 
-Поле с именем тега в Tags API называется `tag_name` (не `key_name`), как у всех тегов.
+The field with the tag name in the Tags API is called `tag_name` (not `key_name`), as for all tags.
 
-### Области
+### Scopes
 
-Composite-правила следуют той же цепочке, что и обычные: правило профиля `device` → `room_type` → профиль интеграции. Более частное правило заменяет менее частное с тем же `id` **или** с тем же `output.tag_name`, так что у одного имени выхода в комнате одно правило. Правило профиля `device` читает входы только с того устройства профиля, к которому применяется. Если в одной комнате правила с одним `id` или одним выходом есть в профилях двух устройств, применяется первое (по id устройства), в лог пишется предупреждение. Если у имени тега есть и composite-, и обычное правило из разных профилей, действует composite. Частные профили работают, только пока у интеграции есть `mapping_profile`.
+Composite rules follow the same chain as regular ones: the rule of a `device` profile → `room_type` → the integration's profile. A more specific rule replaces a less specific one with the same `id` **or** the same `output.tag_name`, so one output name has one rule in a room. A rule of a `device` profile reads inputs only from the profile device it applies to. If the profiles of two devices in one room have rules with the same `id` or the same output, the first one applies (by device id) and a warning is logged. If a tag name has both a composite and a regular rule from different profiles, the composite applies. Specific profiles work only while the integration has a `mapping_profile`.
 
-### Обратное преобразование (интегратор → GRMS)
+### Reverse conversion (integrator → GRMS)
 
-`PUT tag/<id>/` с `{"value": 2}` для composite-тега:
+`PUT tag/<id>/` with `{"value": 2}` for a composite tag:
 
-1. Значение приводится к `output.value_type` и ищется среди `actions[].value`. Если не найдено, срабатывает `on_no_match`: `skip` даёт 200 со `skipped: true`, иначе 400 `unmapped`.
-2. **До первого RPC** проверяется каждая запись: тег входа есть в комнате ровно один раз (иначе 400 `missing_input` или `ambiguous_source`), значение разрешено `tag_ranges` тега из `TAG_TYPES` (400 `invalid`) и у значения есть колонка для хранения (400 `type`).
-3. Записи выполняются по порядку `set`. Каждая — RPC `setAttribute`/`setTelemetry` с ожиданием ответа устройства (тайм-аут как у обычного `PUT`). Значение сохраняется, только если устройство его приняло.
-4. Если обязательная запись (`required: true`) не прошла, остальные не выполняются (`not_run`). Неудача необязательной записи цепочку не останавливает.
+1. The value is converted to `output.value_type` and looked up among `actions[].value`. If it is not found, `on_no_match` applies: `skip` gives 200 with `skipped: true`, otherwise 400 `unmapped`.
+2. **Before the first RPC** every write is checked: the input tag is in the room exactly once (otherwise 400 `missing_input` or `ambiguous_source`), the value is allowed by `tag_ranges` of the tag from `TAG_TYPES` (400 `invalid`) and there is a column to store the value (400 `type`).
+3. The writes run in the order of `set`. Each one is a `setAttribute`/`setTelemetry` RPC that waits for the device's reply (the timeout is the same as for a regular `PUT`). The value is saved only if the device accepted it.
+4. If a required write (`required: true`) fails, the rest are not run (`not_run`). A failed optional write does not stop the chain.
 
-Ответ 400: `{"value": ["…"], "code": "invalid", "field": "set.mode"}`.
+The 400 response: `{"value": ["…"], "code": "invalid", "field": "set.mode"}`.
 
-Одновременно выполняется только одна запись одного composite-тега. Пока цепочка идёт, другой `PUT` того же тега получает 409 `{"detail": "Another write of this tag is in progress.", "code": "busy"}` и ничего не отправляет: две цепочки не перемешивают свои записи. Блокировка снимается по окончании цепочки (не позже чем через 120 с).
+Only one write of a composite tag runs at a time. While the chain is running, another `PUT` of the same tag gets 409 `{"detail": "Another write of this tag is in progress.", "code": "busy"}` and sends nothing: two chains do not mix their writes. The lock is released when the chain ends (after 120 s at the latest).
 
-Ответ при выполнении:
+The response when it runs:
 
 ```json
 {
@@ -336,38 +336,38 @@ Composite-правила следуют той же цепочке, что и о
 }
 ```
 
-| Случай                                           | Код | `success` | `partial` |
+| Case                                             | Code | `success` | `partial` |
 | ------------------------------------------------ | --- | --------- | --------- |
-| Все записи прошли                                | 200 | `true`    | `false`   |
-| Не прошла только необязательная запись           | 200 | `true`    | `false`   |
-| Обязательная запись не прошла, до неё были `ok`  | 502 | `false`   | `true`    |
-| Первая же обязательная запись не прошла          | 502 | `false`   | `false`   |
+| All writes passed                                | 200 | `true`    | `false`   |
+| Only an optional write failed                    | 200 | `true`    | `false`   |
+| A required write failed, some before it were `ok` | 502 | `false`  | `true`    |
+| The very first required write failed             | 502 | `false`   | `false`   |
 
-`status` записи: `ok`, `failed` (устройство отказало или не ответило), `not_run` (не выполнялась после ошибки). Записи со статусом `ok` уже применены на устройстве и в БД, они не откатываются. Получив `partial: true`, интегратор видит по `actions`, что именно изменилось, и в `tag` — фактическое значение после записи.
+`status` of a write: `ok`, `failed` (the device refused or did not answer), `not_run` (not run after an error). Writes with the status `ok` are already applied on the device and in the database, they are not rolled back. On `partial: true` the integrator can see from `actions` what exactly changed, and in `tag` the actual value after the write.
 
 ## Test Mapping API
 
-`POST /api/v1/services/mapping-test/` (JWT, право `services.view_mappingprofile`) прогоняет одно значение через правило. **Ничего не сохраняется и ни один RPC не отправляется**: не меняются теги, телеметрия, атрибуты, профили и подписки. Поддерживаются все типы: `enum` (включая boolean/value-маппинг через enum), `range`, `linear`, `passthrough` и composite.
+`POST /api/v1/services/mapping-test/` (JWT, permission `services.view_mappingprofile`) runs one value through a rule. **Nothing is saved and no RPC is sent**: tags, telemetry, attributes, profiles and subscriptions do not change. All types are supported: `enum` (including boolean/value mapping through enum), `range`, `linear`, `passthrough` and composite.
 
-### Запрос
+### Request
 
-| Поле                          | Описание                                                                                                                               |
+| Field                         | Description                                                                                                                            |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `direction`                   | `to_external` (GRMS → интегратор) или `to_grms` (интегратор → GRMS). Обязательно                                                       |
-| `rule`                        | Несохранённое обычное правило (как элемент `rules`)                                                                                    |
-| `composite_rule`              | Несохранённое composite-правило (как элемент `composite_rules`)                                                                        |
-| `profile`                     | Сохранённый профиль + `tag_name` (обычное правило) или `composite_id`                                                                  |
-| `integration`                 | Интеграция + `tag_name` или `composite_id`: берётся правило, которое интеграция применяет по цепочке device → room_type → tenant        |
-| `room` / `device`             | Контекст (одно из двух): выбирает эффективное правило; для composite — откуда брать живые значения входов и в какие теги пошли бы записи. Для composite из профиля `device` устройство должно входить в профиль, а в комнате должно быть ровно одно устройство профиля (иначе 400) |
-| `value`                       | Значение: GRMS для `to_external`, интегратора для `to_grms`. Для composite `to_external` не нужно                                      |
-| `inputs`                      | Composite `to_external`: значения входов по alias. Если не передано, читаются текущие значения комнаты (`room`/`device` обязателен)    |
-| `tag_ranges`                  | Обычное правило: `tag_ranges` тега в формате GRMS — проверяются при `to_grms`, переводятся при `to_external`                           |
+| `direction`                   | `to_external` (GRMS → integrator) or `to_grms` (integrator → GRMS). Required                                                           |
+| `rule`                        | An unsaved regular rule (like an element of `rules`)                                                                                   |
+| `composite_rule`              | An unsaved composite rule (like an element of `composite_rules`)                                                                       |
+| `profile`                     | A saved profile + `tag_name` (regular rule) or `composite_id`                                                                          |
+| `integration`                 | An integration + `tag_name` or `composite_id`: the rule the integration applies along the chain device → room_type → tenant is used     |
+| `room` / `device`             | Context (one of the two): selects the effective rule; for composite, where to take live input values and which tags the writes would go to. For a composite from a `device` profile the device must belong to the profile, and the room must have exactly one device of the profile (otherwise 400) |
+| `value`                       | The value: a GRMS one for `to_external`, the integrator's one for `to_grms`. Not needed for composite `to_external`                    |
+| `inputs`                      | Composite `to_external`: input values by alias. If not sent, the room's current values are read (`room`/`device` is required)          |
+| `tag_ranges`                  | Regular rule: `tag_ranges` of the tag in the GRMS format; checked with `to_grms`, converted with `to_external`                         |
 
-Источник правила — ровно одно из `rule`, `composite_rule`, `profile`, `integration`.
+The source of the rule is exactly one of `rule`, `composite_rule`, `profile`, `integration`.
 
-### Ответ
+### Response
 
-Тест выполнен — всегда 200, результат в `success`. 400 — запрос составлен неверно (нет `direction`, два источника правила, сохранённое правило не найдено), 404 — профиль, интеграция, комната или устройство другого отеля.
+If the test ran, it is always 200, with the outcome in `success`. 400: the request is malformed (no `direction`, two rule sources, the saved rule was not found), 404: a profile, integration, room or device of another hotel.
 
 ```json
 {
@@ -386,29 +386,29 @@ Composite-правила следуют той же цепочке, что и о
 }
 ```
 
-- `result` — преобразованное значение (для composite `to_grms` — `null`, вместо него `actions`).
-- `actions` — записи, которые выполнил бы composite `to_grms`, по порядку. С `room`/`device` у каждой есть `tag_id` и `device`, и они проверены по `tag_ranges` тегов.
-- `skipped` — правило пропускает значение (`on_invalid: skip`, `on_no_match: skip`, `on_missing: skip`). Причина пропуска в composite — в `warnings`.
-- `tag_ranges` — для обычного `to_external` с `tag_ranges`: диапазоны в формате интегратора.
-- `unavailable` — для composite `to_external` с живыми входами: alias → `missing_input` / `ambiguous_source`.
-- `rule` — откуда взято правило: `{"source": "inline"}`, `{"source": "profile", "profile", "scope"}` или `{"source": "integration", "integration", "scope"}`.
+- `result`: the converted value (for composite `to_grms` it is `null`, with `actions` instead).
+- `actions`: the writes a composite `to_grms` would run, in order. With `room`/`device` each has `tag_id` and `device`, and they are checked against `tag_ranges` of the tags.
+- `skipped`: the rule skips the value (`on_invalid: skip`, `on_no_match: skip`, `on_missing: skip`). For composite the reason is in `warnings`.
+- `tag_ranges`: for a regular `to_external` with `tag_ranges`, the ranges in the integrator's format.
+- `unavailable`: for composite `to_external` with live inputs, alias → `missing_input` / `ambiguous_source`.
+- `rule`: where the rule came from: `{"source": "inline"}`, `{"source": "profile", "profile", "scope"}` or `{"source": "integration", "integration", "scope"}`.
 
-### Ошибки
+### Errors
 
-Каждая ошибка и предупреждение — `{"field", "code", "message"}`. `field` — путь в теле запроса, чтобы показать ошибку у поля формы.
+Each error and warning is `{"field", "code", "message"}`. `field` is a path in the request body, so that the error can be shown next to the form field.
 
-| `code`             | Когда                                                                                 | Пример `field`                            |
+| `code`             | When                                                                                  | Example `field`                           |
 | ------------------ | ------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `config`           | Некорректная конфигурация правила                                                     | `rule.transform.grms.min`                 |
-| `conflict`         | Пересекающиеся условия или действие, которое читается обратно другим значением        | `composite_rule.conditions[3]`            |
-| `type`             | Неверный тип значения                                                                 | `value`                                   |
-| `direction`        | Правило не работает в этом направлении                                                | `direction`                               |
-| `unmapped`         | Нет пары enum, подходящего условия или действия                                       | `value`, `inputs`                         |
-| `invalid`          | Значение вне диапазона (`range`, `tag_ranges`) при `reject`                           | `value`, `set.mode`                       |
-| `missing_input`    | У входа нет значения или тега в комнате                                               | `inputs.mode`                             |
-| `ambiguous_source` | Тег входа есть на нескольких устройствах комнаты                                      | `inputs.mode`                             |
+| `config`           | Invalid rule configuration                                                            | `rule.transform.grms.min`                 |
+| `conflict`         | Overlapping conditions, or an action that reads back as another value                 | `composite_rule.conditions[3]`            |
+| `type`             | Wrong value type                                                                      | `value`                                   |
+| `direction`        | The rule does not work in this direction                                              | `direction`                               |
+| `unmapped`         | No enum pair, matching condition or action                                            | `value`, `inputs`                         |
+| `invalid`          | The value is out of range (`range`, `tag_ranges`) with `reject`                       | `value`, `set.mode`                       |
+| `missing_input`    | The input has no value or tag in the room                                             | `inputs.mode`                             |
+| `ambiguous_source` | Several devices in the room have the input tag                                        | `inputs.mode`                             |
 
-Предупреждения: `round_trip` (записи действия не определяют ни одного условия, круговую проверку не сделать), `unknown_alias` (в `inputs` передан лишний alias), `const` (значение могло быть заменено на `on_invalid_value`).
+Warnings: `round_trip` (the writes of the action determine no condition, a round-trip check is impossible), `unknown_alias` (`inputs` has an extra alias), `const` (the value may have been replaced with `on_invalid_value`).
 
 ```json
 {
@@ -424,16 +424,16 @@ Composite-правила следуют той же цепочке, что и о
 }
 ```
 
-## Рекомендации по UI
+## UI recommendations
 
-Для настройки достаточно трёх экранов: список профилей, редактор профиля и выбор профиля в карточке интеграции. Это предложение, а не требование API.
+Three screens are enough for the setup: the profile list, the profile editor and the profile selector in the integration card. This is a suggestion, not an API requirement.
 
-1. **Список профилей** (`GET mapping-profiles/`): таблица `name`, `integrator`, область, число правил; поиск, фильтр по интегратору, сортировка. Перед удалением предупредить: интеграции с этим профилем станут отдавать значения GRMS.
-2. **Редактор профиля**: шапка (`name`, `integrator`) и список правил. Сохраняется всё целиком одним `PUT`, так что форма должна держать все правила и отправлять их вместе.
-   - `tag_names` — мультиселект с вводом своих значений и подсказками из ключей тегов; имена, занятые другими правилами профиля, не предлагать.
-   - Для `enum` — таблица пар: слева значение GRMS, справа значение интегратора.
-   - Для `range` — две шкалы min/max/step и флажок `invert`; для `linear` — список операций.
-   - `clamp` предлагать только для числового `value_type`; при `const` показать поле `on_invalid_value` (значение GRMS, подсказки — `tag_ranges` тега).
-   - Ошибки 400 показывать у правила по индексу в `rules`.
-   - В шапке — область и для `room_type`/`device` её цели (мультиселект; цели, занятые другими профилями интегратора, не предлагать). Частные профили интегратора — `GET mapping-profiles/?integrator=<name>&scope=room_type` (или `device`).
-3. **Карточка интеграции**: выбор `mapping_profile` из профилей `tenant` того же интегратора (`GET mapping-profiles/?scope=tenant&integrator=<name>`), вариант «Без профиля» = `null`.
+1. **Profile list** (`GET mapping-profiles/`): a table with `name`, `integrator`, scope, number of rules; search, filter by integrator, sorting. Warn before deletion: integrations with this profile will start returning GRMS values.
+2. **Profile editor**: a header (`name`, `integrator`) and the list of rules. Everything is saved as a whole with one `PUT`, so the form has to hold all rules and send them together.
+   - `tag_names` is a multiselect with free input and suggestions from tag keys; do not offer names taken by other rules of the profile.
+   - For `enum`, a table of pairs: the GRMS value on the left, the integrator's value on the right.
+   - For `range`, two min/max/step scales and an `invert` checkbox; for `linear`, a list of operations.
+   - Offer `clamp` only for a numeric `value_type`; with `const` show the `on_invalid_value` field (a GRMS value, with suggestions from `tag_ranges` of the tag).
+   - Show 400 errors next to the rule by its index in `rules`.
+   - The header has the scope and, for `room_type`/`device`, its targets (a multiselect; do not offer targets taken by other profiles of the integrator). Specific profiles of an integrator: `GET mapping-profiles/?integrator=<name>&scope=room_type` (or `device`).
+3. **Integration card**: a `mapping_profile` selector with `tenant` profiles of the same integrator (`GET mapping-profiles/?scope=tenant&integrator=<name>`), the "No profile" option = `null`.

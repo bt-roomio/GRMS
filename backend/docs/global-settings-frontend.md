@@ -1,106 +1,106 @@
-# Global Settings для фронтенда
+# Global Settings for the frontend
 
-Всё, что нужно, чтобы собрать экраны шаблонов глобальных настроек: какие запросы посылать, что
-приходит в ответ, как собирать фильтры и какие грабли есть.
+Everything needed to build the global settings template screens: which requests to send, what comes
+back, how to build the filters and which pitfalls there are.
 
-Серверная механика (как шаблон пишется в атрибуты, как уходит на устройства, как считается статус)
-описана в [`global-settings.md`](global-settings.md) — здесь на неё есть ссылки.
+The server side (how a template is written to attributes, sent to devices, how the status is computed)
+is described in [`global-settings.md`](global-settings.md), which is referenced from here.
 
-## Содержание
+## Contents
 
-1. [Старт и карта экранов](#1-старт-и-карта-экранов)
-2. [Общие правила API и права](#2-общие-правила-api-и-права)
-3. [Шаблоны](#3-шаблоны)
-4. [Страница комнат](#4-страница-комнат)
-5. [Применение шаблона](#5-применение-шаблона)
-6. [TypeScript-типы и клиент](#6-typescript-типы-и-клиент)
-7. [Грабли и чеклист приёмки](#7-грабли-и-чеклист-приёмки)
+1. [Getting started and screen map](#1-getting-started-and-screen-map)
+2. [General API rules and permissions](#2-general-api-rules-and-permissions)
+3. [Templates](#3-templates)
+4. [Rooms page](#4-rooms-page)
+5. [Applying a template](#5-applying-a-template)
+6. [TypeScript types and client](#6-typescript-types-and-client)
+7. [Pitfalls and acceptance checklist](#7-pitfalls-and-acceptance-checklist)
 
 ---
 
-## 1. Старт и карта экранов
+## 1. Getting started and screen map
 
-**Базовый URL** — `https://<api-host>/api/v1/main/global-settings/`. Токен — обычный JWT
-(`POST /api/v1/users/access-token/`), заголовок `Authorization: Bearer <access>`.
+**Base URL**: `https://<api-host>/api/v1/main/global-settings/`. The token is a regular JWT
+(`POST /api/v1/users/access-token/`), header `Authorization: Bearer <access>`.
 
-**Swagger** — `/api/v1/swagger/`, тег `main`.
+**Swagger**: `/api/v1/swagger/`, tag `main`.
 
-| Экран / элемент | Что показывает | Эндпоинты |
+| Screen / element | What it shows | Endpoints |
 | --- | --- | --- |
-| **Список шаблонов** | Таблица: имя, сколько раз применяли, дата изменения | `GET templates/` |
-| **Редактор шаблона** | Имя + редактор `config` | `GET/POST templates/`, `GET/PUT/DELETE templates/<id>/` |
-| **Страница комнат** | Комнаты с устройствами: фильтры, устройство и шаблон со статусом | `GET rooms/` |
-| **Диалог применения** | Выбрать шаблон и применить к отмеченным комнатам | `GET templates/`, `POST apply-preset/` |
+| **Template list** | A table: name, how many times applied, modification date | `GET templates/` |
+| **Template editor** | Name + `config` editor | `GET/POST templates/`, `GET/PUT/DELETE templates/<id>/` |
+| **Rooms page** | Rooms with devices: filters, the device and the template with its status | `GET rooms/` |
+| **Apply dialog** | Choose a template and apply it to the selected rooms | `GET templates/`, `POST apply-preset/` |
 
-Минимальный объём, который уже полезен: список шаблонов + редактор + страница комнат с выбором и
-кнопкой «Применить».
+The minimum that is already useful: the template list + the editor + the rooms page with selection and
+an "Apply" button.
 
 ---
 
-## 2. Общие правила API и права
+## 2. General API rules and permissions
 
-### 2.1. Ошибки
+### 2.1. Errors
 
-`400` — ошибки валидации в формате DRF, показывайте их у соответствующего поля:
+`400`: validation errors in the DRF format, show them next to the corresponding field:
 
 ```json
 {"name": ["Global settings template with name 'Default' already exists."]}
 ```
 
-`403` — нет прав, `404` — шаблона нет (или он другого тенанта).
+`403`: no permission, `404`: no such template (or it belongs to another tenant).
 
-### 2.2. Пагинация
+### 2.2. Pagination
 
-Только у списка шаблонов: `page` (с `1`) и `size` (`1`–`200`, по умолчанию `50`). Ответ
-`{"count": N, "results": [...]}`, страниц — `Math.ceil(count / size)`.
+Only the template list has it: `page` (from `1`) and `size` (`1`–`200`, default `50`). The response is
+`{"count": N, "results": [...]}`, the number of pages is `Math.ceil(count / size)`.
 
-Страница комнат **не постраничная**: приходит массив всех комнат под фильтром.
+The rooms page is **not paginated**: an array of all rooms matching the filter comes back.
 
-### 2.3. Повторяющиеся параметры
+### 2.3. Repeated parameters
 
-`sort_by`, `blocks` (и при желании `room_types`) передаются **повтором ключа**:
+`sort_by`, `blocks` (and `room_types` if you like) are passed by **repeating the key**:
 
 ```text
 ?blocks=1:1,2&blocks=2&sort_by=-used
 ```
 
-Axios по умолчанию шлёт массивы как `blocks[]=...` — сервер такое **не прочитает**. Нужен
-`paramsSerializer` или `URLSearchParams` с `append()` (см. [6.2](#62-клиент)).
+By default Axios sends arrays as `blocks[]=...`, which the server **will not read**. You need a
+`paramsSerializer` or `URLSearchParams` with `append()` (see [6.2](#62-client)).
 
-### 2.4. Права и видимость элементов
+### 2.4. Permissions and element visibility
 
-| Действие | Право |
+| Action | Permission |
 | --- | --- |
-| Видеть список и шаблоны | `main.view_globalsettingstemplate` |
-| Кнопка «Создать» | `main.add_globalsettingstemplate` |
-| Кнопка «Сохранить» в редакторе | `main.change_globalsettingstemplate` |
-| Кнопка «Удалить» | `main.delete_globalsettingstemplate` |
-| Страница комнат | `main.view_room` + `main.view_globalsettingstemplate` |
-| Кнопка «Применить» | `main.view_globalsettingstemplate` + `shuttle.add_attributerpc` |
+| See the list and the templates | `main.view_globalsettingstemplate` |
+| "Create" button | `main.add_globalsettingstemplate` |
+| "Save" button in the editor | `main.change_globalsettingstemplate` |
+| "Delete" button | `main.delete_globalsettingstemplate` |
+| Rooms page | `main.view_room` + `main.view_globalsettingstemplate` |
+| "Apply" button | `main.view_globalsettingstemplate` + `shuttle.add_attributerpc` |
 
-Все права есть у роли `TENANT_ADMIN`. Прячьте кнопки по правам пользователя, но всё равно
-обрабатывайте `403`.
+The `TENANT_ADMIN` role has all of them. Hide the buttons according to the user's permissions, but still
+handle `403`.
 
 ---
 
-## 3. Шаблоны
+## 3. Templates
 
-### 3.1. Список
+### 3.1. List
 
 ```http
 GET /api/v1/main/global-settings/templates/?search_field=name&search_value=res&sort_by=-used&page=1&size=50
 ```
 
-| Параметр | Значения |
+| Parameter | Values |
 | --- | --- |
-| `search_field` | Только `name` |
-| `search_value` | Подстрока, регистр не важен |
-| `sort_by` | `created_at`, `-created_at` (по умолчанию), `name`, `-name`, `used`, `-used` |
+| `search_field` | Only `name` |
+| `search_value` | Substring, case-insensitive |
+| `sort_by` | `created_at`, `-created_at` (default), `name`, `-name`, `used`, `-used` |
 
-Колонки таблицы: `name`, `used` («Применён N раз»), `updated_at`. `used` растёт на 1 за каждое
-применение, не за каждую комнату.
+Table columns: `name`, `used` ("Applied N times"), `updated_at`. `used` grows by 1 per
+application, not per room.
 
-### 3.2. Создание и редактирование
+### 3.2. Creating and editing
 
 ```http
 POST /api/v1/main/global-settings/templates/
@@ -112,51 +112,51 @@ PUT /api/v1/main/global-settings/templates/<id>/
 {"name": "Default hotel", "config": {"timezone": 3}}
 ```
 
-- `name` обязателен **и в `POST`, и в `PUT`**. Всегда отправляйте имя из формы.
-- `config` можно не отправлять в `PUT`, если его не меняли. Так у комнат не сбросится статус
-  `up_to_date` (см. [3.3](#33-что-делает-изменение-config)).
-- Имя уникально в тенанте **без учёта регистра** и обрезается по краям: `" default "` и `Default` —
-  одно имя.
-- `config` — только JSON-объект. Массив или строка → `400 Config must be a JSON object.`
-- `used`, `config_updated_at`, `created_at`, `updated_at` — только для чтения.
+- `name` is required **both in `POST` and in `PUT`**. Always send the name from the form.
+- `config` may be left out of `PUT` if it was not changed. That way rooms do not lose the
+  `up_to_date` status (see [3.3](#33-what-changing-config-does)).
+- The name is unique within the tenant, **case-insensitively**, and is trimmed: `" default "` and `Default` are
+  the same name.
+- `config` can only be a JSON object. An array or a string → `400 Config must be a JSON object.`
+- `used`, `config_updated_at`, `created_at`, `updated_at` are read-only.
 
-### 3.3. Что делает изменение `config`
+### 3.3. What changing `config` does
 
-Изменение `config` **не отправляется на устройства само**. Оно только переводит все комнаты с этим
-шаблоном в статус `outdated`. Чтобы настройки дошли до устройств, шаблон нужно применить заново.
+Changing `config` **does not send it to the devices**. It only switches all rooms with this
+template to the `outdated` status. For the settings to reach the devices the template has to be applied again.
 
-Переименование статус не меняет.
+Renaming does not change the status.
 
-После сохранения изменённого `config` стоит показать подсказку: «Шаблон изменён. Примените его
-заново к комнатам, чтобы обновить устройства» и ссылку на страницу комнат с поиском этих комнат.
+After a changed `config` is saved, it is worth showing a hint: "The template has changed. Apply it
+to the rooms again to update the devices", with a link to the rooms page that finds these rooms.
 
-### 3.4. Удаление
+### 3.4. Deletion
 
-`DELETE templates/<id>/` → `204`. Устройства не меняются: комнаты, где он стоял, будут показывать
-`status: "deleted"`. Перед удалением спросите подтверждение и предупредите об этом.
+`DELETE templates/<id>/` → `204`. The devices do not change: the rooms that had it will show
+`status: "deleted"`. Ask for confirmation before deleting and warn about this.
 
-### 3.5. Редактор `config`
+### 3.5. The `config` editor
 
-- **Типы значений важны**: устройство получает то, что лежит в JSON. `true` ≠ `"true"`, `5` ≠ `"5"`.
-  Если поле редактора — `<input>`, приводите значение к нужному типу перед отправкой.
-- **Целые и дробные**: в JS `22.0` сериализуется как `22`, на сервере это станет целым (`long_v`).
-  Если устройству нужен дробный тип, значение должно быть действительно дробным (`22.5`).
-- **`null` игнорируется**: ключ со значением `null` не будет записан на устройства. Не используйте
-  `null` как «сбросить».
-- **Удалённый ключ остаётся на устройствах.** Если убрать ключ из шаблона и применить заново,
-  у устройств останется старое значение. Об этом стоит предупредить в редакторе.
+- **Value types matter**: the device gets exactly what is in the JSON. `true` ≠ `"true"`, `5` ≠ `"5"`.
+  If the editor field is an `<input>`, convert the value to the right type before sending.
+- **Integers and decimals**: in JS `22.0` is serialized as `22`, which becomes an integer (`long_v`) on the server.
+  If the device needs a decimal type, the value has to be really fractional (`22.5`).
+- **`null` is ignored**: a key with the value `null` is not written to the devices. Do not use
+  `null` as "reset".
+- **A removed key stays on the devices.** If a key is removed from the template and the template is applied again,
+  the devices keep the old value. It is worth a warning in the editor.
 
 ---
 
-## 4. Страница комнат
+## 4. Rooms page
 
-### 4.1. Запрос
+### 4.1. Request
 
 ```http
 GET /api/v1/main/global-settings/rooms/?room_types=<id1>,<id2>&blocks=1:1,2&blocks=2&search_field=number&search_value=10
 ```
 
-Ответ — массив, отсортирован по блоку, этажу, номеру:
+The response is an array sorted by block, floor and number:
 
 ```json
 [
@@ -172,28 +172,28 @@ GET /api/v1/main/global-settings/rooms/?room_types=<id1>,<id2>&blocks=1:1,2&bloc
 ]
 ```
 
-`room_type` и `template` могут быть `null`. Комнаты без активных устройств сервер не
-возвращает, поэтому `device` есть всегда: отдельное состояние «нет устройства» рисовать не нужно.
+`room_type` and `template` can be `null`. The server does not return rooms without active
+devices, so `device` is always there: no separate "no device" state is needed.
 
-### 4.2. Фильтр по блокам и этажам
+### 4.2. Filter by blocks and floors
 
-Параметр `blocks` повторяется на каждое правило, правила объединяются через ИЛИ:
+The `blocks` parameter is repeated for each rule, the rules are combined with OR:
 
-| Правило | Что выбирает |
+| Rule | What it selects |
 | --- | --- |
-| `1:1,2,3` | Блок `1`, этажи `1`, `2`, `3` |
-| `2` | Весь блок `2` |
-| `:1,2` | Этажи `1` и `2` во всех блоках |
+| `1:1,2,3` | Block `1`, floors `1`, `2`, `3` |
+| `2` | The whole block `2` |
+| `:1,2` | Floors `1` and `2` in all blocks |
 
-Пустое правило `:` → `400`. Если правил нет, фильтра нет.
+An empty rule `:` → `400`. No rules means no filter.
 
-Сборка из дерева «блок → этажи» с галочками:
+Building it from a "block → floors" tree with checkboxes:
 
 ```ts
 type BlockSelection = {
-  allBlocks: Set<string>;               // блок отмечен целиком
-  floors: Map<string, Set<string>>;     // блок → отмеченные этажи
-  floorsEverywhere: Set<string>;        // этажи «во всех блоках»
+  allBlocks: Set<string>;               // the block is checked as a whole
+  floors: Map<string, Set<string>>;     // block → checked floors
+  floorsEverywhere: Set<string>;        // floors "in all blocks"
 };
 
 function blocksParams(sel: BlockSelection): string[] {
@@ -207,56 +207,56 @@ function blocksParams(sel: BlockSelection): string[] {
 }
 ```
 
-Блоки и этажи для дерева берите из самих комнат (первый запрос без фильтров) или из существующего
-списка комнат тенанта.
+Take the blocks and floors for the tree from the rooms themselves (the first request without filters) or from the
+existing room list of the tenant.
 
-Если имя блока или этажа содержит `:` или `,`, правило не разберётся. Такие значения в фильтре
-лучше не предлагать.
+If a block or floor name contains `:` or `,`, the rule will not be parsed. It is better not to offer
+such values in the filter.
 
-### 4.3. Фильтр по типам комнат
+### 4.3. Filter by room types
 
-`room_types=<id1>,<id2>`, через запятую или повтором ключа. Сочетается с `blocks` через И.
+`room_types=<id1>,<id2>`, comma-separated or by repeating the key. Combined with `blocks` with AND.
 
-### 4.4. Поиск
+### 4.4. Search
 
-`search_field` + `search_value`, только парой:
+`search_field` + `search_value`, only as a pair:
 
-| `search_field` | Ищет по |
+| `search_field` | Searches by |
 | --- | --- |
-| `number` | Номеру комнаты |
-| `floor` | Этажу |
-| `block` | Блоку |
-| `room_type` | Названию типа |
-| `device` | Имени **показанного** в строке устройства |
+| `number` | Room number |
+| `floor` | Floor |
+| `block` | Block |
+| `room_type` | Type title |
+| `device` | Name of the device **shown** in the row |
 
-Подстрока, регистр не важен: `floor` + `1` найдёт этажи `1`, `10`, `11`. Для точного выбора этажей
-используйте `blocks`. Поиск сочетается с фильтрами через И.
+Substring, case-insensitive: `floor` + `1` finds floors `1`, `10`, `11`. For an exact choice of floors
+use `blocks`. The search is combined with the filters with AND.
 
-Список не постраничный, поэтому поиск можно делать с debounce ~300 мс прямо по вводу. Не
-отправляйте `search_field` без `search_value` (пустая строка ввода = не передавать оба).
+The list is not paginated, so the search can run right on input with a ~300 ms debounce. Do not
+send `search_field` without `search_value` (an empty input = send neither).
 
-### 4.5. Колонка «Шаблон» и статусы
+### 4.5. The "Template" column and statuses
 
-| `template` / `status` | Что показать |
+| `template` / `status` | What to show |
 | --- | --- |
-| `null` | «—», шаблон не применялся |
-| `up_to_date` | Имя шаблона, зелёный бейдж «Актуален» |
-| `outdated` | Имя шаблона, жёлтый бейдж «Устарел» + подсказка «Шаблон изменён после применения» |
-| `deleted` | «Шаблон удалён», серый бейдж; `name` = `null`, показывать нечего |
+| `null` | "—", no template was applied |
+| `up_to_date` | Template name, green badge "Up to date" |
+| `outdated` | Template name, yellow badge "Outdated" + hint "The template was changed after it was applied" |
+| `deleted` | "Template deleted", grey badge; `name` = `null`, there is nothing to show |
 
-`up_to_date` — состояние на сервере, а не подтверждение от устройства: устройство могло быть
-офлайн. Не пишите «Применено на устройстве».
+`up_to_date` is the state on the server, not a confirmation from the device: the device may have been
+offline. Do not write "Applied on the device".
 
-Шаблон и статус относятся к **показанному** устройству (колонка `device`).
+The template and status belong to the **shown** device (the `device` column).
 
-Полезный быстрый фильтр «Устаревшие»: сервер его не делает, фильтруйте на клиенте по
-`template?.status === "outdated"`. Список не постраничный, поэтому это корректно.
+A useful quick filter is "Outdated": the server does not provide it, filter on the client by
+`template?.status === "outdated"`. The list is not paginated, so this is correct.
 
 ---
 
-## 5. Применение шаблона
+## 5. Applying a template
 
-### 5.1. Запрос
+### 5.1. Request
 
 ```http
 POST /api/v1/main/global-settings/apply-preset/
@@ -267,42 +267,42 @@ POST /api/v1/main/global-settings/apply-preset/
 {"devices": ["2b3c4d5e-...", "..."]}
 ```
 
-`devices` — все активные устройства выбранных комнат, на которые записан шаблон. Пустой массив
-возможен, только если устройства успели деактивировать после загрузки страницы.
+`devices` are all active devices of the selected rooms the template was written to. An empty array
+is possible only if the devices were deactivated after the page was loaded.
 
-### 5.2. Поток в UI
+### 5.2. UI flow
 
-1. Пользователь отмечает комнаты в таблице (чекбоксы + «Выбрать все под фильтром»).
-2. Кнопка «Применить шаблон» → диалог со списком шаблонов (`GET templates/?size=200`).
-3. Подтверждение: «Применить "Default hotel" к 24 комнатам?».
-4. `POST apply-preset/`. Кнопку блокировать на время запроса, чтобы не было двойного применения.
-5. Тост по ответу:
-   - `devices.length > 0` → «Шаблон отправлен на N устройств»;
-   - `devices.length === 0` → «В выбранных комнатах нет устройств» (редкий случай, см. 5.1).
-6. Перезапросить `GET rooms/` с теми же фильтрами: у комнат будет новый шаблон со статусом
-   `up_to_date`. Атрибуты записаны до ответа, поэтому данные уже свежие.
+1. The user selects rooms in the table (checkboxes + "Select all matching the filter").
+2. The "Apply template" button → a dialog with the template list (`GET templates/?size=200`).
+3. Confirmation: "Apply "Default hotel" to 24 rooms?".
+4. `POST apply-preset/`. Disable the button during the request to avoid applying twice.
+5. A toast based on the response:
+   - `devices.length > 0` → "Template sent to N devices";
+   - `devices.length === 0` → "The selected rooms have no devices" (a rare case, see 5.1).
+6. Request `GET rooms/` again with the same filters: the rooms will have the new template with the status
+   `up_to_date`. The attributes are written before the response, so the data is already fresh.
 
-### 5.3. Что важно сказать пользователю
+### 5.3. What the user needs to know
 
-- Шаблон пишется на **все** активные устройства комнаты, не только на показанное.
-- Отправка на устройства асинхронная, подтверждения нет. Если устройство было офлайн, доставка не
-  гарантирована, а статус на странице этого не покажет.
-- Ключи прошлого шаблона, которых нет в новом, остаются на устройствах.
+- The template is written to **all** active devices of the room, not only to the shown one.
+- Sending to devices is asynchronous, there is no confirmation. If a device was offline, delivery is not
+  guaranteed, and the status on the page will not show it.
+- Keys of the previous template that the new one does not have stay on the devices.
 
-### 5.4. Ошибки
+### 5.4. Errors
 
-| Ответ | Что делать |
+| Response | What to do |
 | --- | --- |
-| `400 {"room_ids": ["Rooms not found: <id>, ..."]}` | Комнаты удалили или деактивировали. Обновить список и снять выбор. Ничего не применено |
-| `400 {"template_id": ["Global settings template not found."]}` | Шаблон удалили. Обновить список шаблонов в диалоге |
-| `400 {"room_ids": ["This list may not be empty."]}` | Не давать нажать «Применить» без выбора |
-| `403` | Нет `shuttle.add_attributerpc`. Кнопку стоило спрятать |
+| `400 {"room_ids": ["Rooms not found: <id>, ..."]}` | The rooms were deleted or deactivated. Refresh the list and clear the selection. Nothing was applied |
+| `400 {"template_id": ["Global settings template not found."]}` | The template was deleted. Refresh the template list in the dialog |
+| `400 {"room_ids": ["This list may not be empty."]}` | Do not allow "Apply" without a selection |
+| `403` | No `shuttle.add_attributerpc`. The button should have been hidden |
 
 ---
 
-## 6. TypeScript-типы и клиент
+## 6. TypeScript types and client
 
-### 6.1. Типы
+### 6.1. Types
 
 ```ts
 export interface GlobalSettingsTemplate {
@@ -317,7 +317,7 @@ export interface GlobalSettingsTemplate {
 
 export interface GlobalSettingsTemplatePayload {
   name: string;
-  config?: Record<string, unknown>; // в PUT можно не передавать
+  config?: Record<string, unknown>; // may be left out of PUT
 }
 
 export interface Paginated<T> {
@@ -341,7 +341,7 @@ export type RoomSearchField = "number" | "floor" | "block" | "room_type" | "devi
 
 export interface GlobalSettingsRoomFilters {
   room_types?: string[];
-  blocks?: string[]; // правила "1:1,2" | "2" | ":1,2"
+  blocks?: string[]; // rules "1:1,2" | "2" | ":1,2"
   search_field?: RoomSearchField;
   search_value?: string;
 }
@@ -356,7 +356,7 @@ export interface ApplyTemplateResponse {
 }
 ```
 
-### 6.2. Клиент
+### 6.2. Client
 
 ```ts
 const BASE = "/api/v1/main/global-settings";
@@ -396,34 +396,34 @@ export const globalSettingsApi = {
 };
 ```
 
-`http` — ваш axios/fetch-клиент с токеном. Query-строка собрана вручную, поэтому настройки
-`paramsSerializer` не нужны.
+`http` is your axios/fetch client with the token. The query string is built by hand, so no
+`paramsSerializer` settings are needed.
 
 ---
 
-## 7. Грабли и чеклист приёмки
+## 7. Pitfalls and acceptance checklist
 
-### 7.1. Грабли
+### 7.1. Pitfalls
 
-| Грабли | Как избежать |
+| Pitfall | How to avoid it |
 | --- | --- |
-| Axios шлёт `blocks[]=...` | Собирать query через `URLSearchParams.append` |
-| `PUT` без `name` → `400` | Всегда отправлять имя |
-| Изменение `config` «не применилось» | Оно и не должно: комнаты стали `outdated`, нужно применить заново |
-| `22.0` уходит как целое | Хранить дробные значения как действительно дробные или как строку, если прошивка это ожидает |
-| `null` в `config` ничего не сбрасывает | Не использовать `null` как значение настройки |
-| Поиск `floor=1` находит `10`, `11` | Для точного выбора этажей — `blocks=:1` |
-| Двойное применение по двойному клику | Блокировать кнопку на время запроса |
-| `search_field` без `search_value` → `400` | Передавать только парой |
+| Axios sends `blocks[]=...` | Build the query with `URLSearchParams.append` |
+| `PUT` without `name` → `400` | Always send the name |
+| A `config` change "was not applied" | It is not supposed to be: the rooms became `outdated`, apply the template again |
+| `22.0` is sent as an integer | Keep decimal values really fractional, or as a string if the firmware expects it |
+| `null` in `config` resets nothing | Do not use `null` as a setting value |
+| Searching `floor=1` finds `10`, `11` | For an exact choice of floors use `blocks=:1` |
+| Applied twice by a double click | Disable the button during the request |
+| `search_field` without `search_value` → `400` | Send them only as a pair |
 
-### 7.2. Чеклист
+### 7.2. Checklist
 
-- [ ] Список шаблонов: поиск по имени, сортировка по имени/использованию/дате, пагинация.
-- [ ] Создание шаблона без `config` работает, дубль имени показывает ошибку у поля.
-- [ ] Переименование не меняет статус комнат; изменение `config` делает их `outdated`.
-- [ ] Удаление спрашивает подтверждение, комнаты показывают «Шаблон удалён».
-- [ ] Фильтр по блокам/этажам: весь блок, этажи в блоке, этажи во всех блоках, комбинации.
-- [ ] Фильтр по типам комнат и поиск по пяти полям; всё вместе сочетается через И.
-- [ ] Колонка «Шаблон» показывает все четыре состояния (`null`, `up_to_date`, `outdated`, `deleted`).
-- [ ] Применение: подтверждение, блокировка кнопки, тост по `devices.length`, перезапрос комнат.
-- [ ] Кнопки скрыты без прав, `403` обработан.
+- [ ] Template list: search by name, sorting by name/usage/date, pagination.
+- [ ] Creating a template without `config` works, a duplicate name shows an error at the field.
+- [ ] Renaming does not change the status of rooms; changing `config` makes them `outdated`.
+- [ ] Deletion asks for confirmation, rooms show "Template deleted".
+- [ ] Filter by blocks/floors: a whole block, floors in a block, floors in all blocks, combinations.
+- [ ] Filter by room types and search by five fields; everything combines with AND.
+- [ ] The "Template" column shows all four states (`null`, `up_to_date`, `outdated`, `deleted`).
+- [ ] Applying: confirmation, disabled button, a toast based on `devices.length`, rooms requested again.
+- [ ] Buttons are hidden without permissions, `403` is handled.

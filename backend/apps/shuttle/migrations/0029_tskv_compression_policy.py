@@ -40,7 +40,7 @@ WHERE proc_name = 'policy_compression' AND hypertable_name = 'shuttle_ts_kv';
 """
 
 # Compression itself is not reverted: it fails while compressed chunks exist.
-# Decompress manually if needed (see the runbook, "Откат").
+# Decompress manually if needed (see the runbook, "Rollback").
 REMOVE_COMPRESSION_POLICY = "SELECT remove_compression_policy('shuttle_ts_kv', if_exists => true);"
 
 

@@ -1,24 +1,24 @@
-# Статус гостя
+# Guest status
 
-Поле `status` приходит везде, где отдаётся гость: `/api/v1/main/guest/` и стрим `guests`. Только для чтения.
+The `status` field comes wherever a guest is returned: `/api/v1/main/guest/` and the `guests` stream. Read-only.
 
-| `status` | Значение | `is_active` | `is_reservation` |
+| `status` | Meaning | `is_active` | `is_reservation` |
 |---|---|---|---|
-| `reserved` | бронь, гость ещё не заехал | `true` | `true` |
-| `checked_in` | проживает | `true` | `false` |
-| `checked_out` | выехал | `false` | `false` |
-| `cancelled` | бронь закрыта до заезда: отмена или незаезд | `false` | `true` |
+| `reserved` | a booking, the guest has not arrived yet | `true` | `true` |
+| `checked_in` | staying | `true` | `false` |
+| `checked_out` | has left | `false` | `false` |
+| `cancelled` | a booking closed before check-in: cancellation or no-show | `false` | `true` |
 
-- Статус вычисляет база по двум флагам. Меняются по-прежнему флаги: `is_reservation: false` — заезд,
-  `is_active: false` — выезд, а для брони — отмена.
-- При `is_active: false` присланный `is_reservation` не учитывается: бронь всегда становится `cancelled`.
-- Списки гостей отдают только активных, поэтому `checked_out` и `cancelled` видны в ответе на само изменение
-  и в событии `subscribe` стрима `guests`.
-- Для гостей из Mews запись одна на клиента: при новой брони она используется повторно, и статус относится
-  к последнему проживанию.
+- The database computes the status from two flags. The flags are still what you change: `is_reservation: false` is
+  a check-in, `is_active: false` is a check-out, or a cancellation for a booking.
+- With `is_active: false` the `is_reservation` you send is ignored: a booking always becomes `cancelled`.
+- Guest lists return active guests only, so `checked_out` and `cancelled` are visible in the response to the change
+  itself and in the `subscribe` event of the `guests` stream.
+- Mews guests have one record per customer: it is reused for a new booking, and the status refers to
+  the latest stay.
 
-## Старые записи
+## Old records
 
-До появления поля отмена из PMS сбрасывала `is_reservation`, поэтому такие брони получат `checked_out`.
-Отличить их можно только по пустым `check_in_source` и `check_out_source`, и только с октября 2026 года:
-раньше эти отметки ставились не всегда.
+Before the field existed, a cancellation from the PMS reset `is_reservation`, so such bookings get `checked_out`.
+They can only be told apart by empty `check_in_source` and `check_out_source`, and only since October 2026:
+before that these marks were not always set.

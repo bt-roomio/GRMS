@@ -1,80 +1,80 @@
 # roomio GRMS — Backend
 
-## Сборка Docker-образа
+## Building the Docker image
 
-Все команды выполняются из директории `backend/`.
+Run all commands from the `backend/` directory.
 
-### Подготовка (один раз)
+### Preparation (once)
 
 ```bash
 make buildx-setup
 ```
 
-### Локальная сборка (без push)
+### Local build (no push)
 
 ```bash
-make build              # текущая платформа, тег :dev
-make build TAG=feature  # кастомный тег
+make build              # current platform, tag :dev
+make build TAG=feature  # custom tag
 ```
 
-### Push в GitLab Registry
+### Push to the GitLab Registry
 
 ```bash
-make push-dev           # мультиплатформа → registry:dev
-make push-prod          # мультиплатформа → registry:latest
-make push TAG=my-tag    # кастомный тег
+make push-dev           # multi-platform → registry:dev
+make push-prod          # multi-platform → registry:latest
+make push TAG=my-tag    # custom tag
 ```
 
-Реестр: `registry.gitlab.com/yroomio/grms`
-Платформы: `linux/amd64`, `linux/arm64`
+Registry: `registry.gitlab.com/yroomio/grms`
+Platforms: `linux/amd64`, `linux/arm64`
 
 ---
 
-## Структура образа
+## Image layout
 
-- Базовый образ: `ghcr.io/astral-sh/uv:0.13.14-python3.13-trixie-slim`
-- Пакетный менеджер: `uv` (два слоя — зависимости отдельно от кода)
+- Base image: `ghcr.io/astral-sh/uv:0.13.14-python3.13-trixie-slim`
+- Package manager: `uv` (two layers: dependencies are separate from the code)
 - Venv: `/app/.venv`
-- Рабочая директория: `/app`
-- Пользователь: `app` (non-root, home `/home/app`)
-- Точка входа: `/app/entrypoint.sh`
+- Working directory: `/app`
+- User: `app` (non-root, home `/home/app`)
+- Entry point: `/app/entrypoint.sh`
 
-Entrypoint выполняет:
+The entrypoint runs:
 1. `manage.py migrate`
 2. `manage.py collectstatic`
-3. Запуск `gunicorn` с Uvicorn-воркерами (ASGI)
+3. Start of `gunicorn` with Uvicorn workers (ASGI)
 
 ---
 
-## Отладка образа
+## Debugging the image
 
 ```bash
-# Войти в контейнер из реестра
+# Open a shell in a container from the registry
 docker run --rm -it registry.gitlab.com/yroomio/grms:dev bash
 
-# Войти в запущенный контейнер
+# Open a shell in a running container
 docker exec -it django bash
 
-# Проверить установленные пакеты
+# List the installed packages
 docker run --rm registry.gitlab.com/yroomio/grms:dev uv pip list
 ```
 
 ---
 
-## Устранение неполадок
+## Troubleshooting
 
 ### Redis replication (role:slave)
 
 ```bash
 docker exec -it redis redis-cli INFO replication
-# Если role:slave:
+# If role:slave:
 docker exec -it redis redis-cli REPLICAOF NO ONE
 ```
 
-### Зависимости не обновились в dev
+### Dependencies were not updated in dev
 
-В dev используется named volume `backend_venv` для `/app/.venv`.
-После изменения `uv.lock` или `pyproject.toml` — пересобери образ и удали volume:
+Dev uses the named volume `backend_venv` for `/app/.venv`.
+After changing `uv.lock` or `pyproject.toml`, rebuild the image and remove the volume:
 
 ```bash
 make push-dev

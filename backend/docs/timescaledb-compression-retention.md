@@ -1,119 +1,119 @@
-# Compression и retention для `shuttle_ts_kv`
+# Compression and retention for `shuttle_ts_kv`
 
-Runbook для прода: как включить сжатие (compression) и срок хранения (retention) TimescaleDB для
-телеметрии, в каком порядке, как контролировать и как откатить.
+A production runbook: how to enable TimescaleDB compression and retention for
+telemetry, in what order, how to monitor it and how to roll back.
 
-## Содержание
+## Contents
 
-1. [Контекст](#1-контекст)
-2. [Решение и порядок шагов](#2-решение-и-порядок-шагов)
-3. [Как выполнять ручные команды](#3-как-выполнять-ручные-команды)
-4. [Шаг 0. Подготовка](#4-шаг-0-подготовка)
-5. [Шаг 1. Убрать DELETE-задачи](#5-шаг-1-убрать-delete-задачи)
-6. [Шаг 2. Пилот на одном чанке](#6-шаг-2-пилот-на-одном-чанке)
-7. [Шаг 3. Миграция: compression и политика](#7-шаг-3-миграция-compression-и-политика)
-8. [Шаг 4. Сжатие бэклога](#8-шаг-4-сжатие-бэклога)
-9. [Шаг 5. Retention](#9-шаг-5-retention)
-10. [Мониторинг](#10-мониторинг)
-11. [Откат](#11-откат)
-12. [Ограничения после включения](#12-ограничения-после-включения)
+1. [Context](#1-context)
+2. [Decision and order of steps](#2-decision-and-order-of-steps)
+3. [How to run manual commands](#3-how-to-run-manual-commands)
+4. [Step 0. Preparation](#4-step-0-preparation)
+5. [Step 1. Remove the DELETE tasks](#5-step-1-remove-the-delete-tasks)
+6. [Step 2. Pilot on one chunk](#6-step-2-pilot-on-one-chunk)
+7. [Step 3. Migration: compression and policy](#7-step-3-migration-compression-and-policy)
+8. [Step 4. Compressing the backlog](#8-step-4-compressing-the-backlog)
+9. [Step 5. Retention](#9-step-5-retention)
+10. [Monitoring](#10-monitoring)
+11. [Rollback](#11-rollback)
+12. [Limitations once enabled](#12-limitations-once-enabled)
 
 ---
 
-## 1. Контекст
+## 1. Context
 
-Оба окружения: TimescaleDB 2.21.0, PostgreSQL 16, compression и retention не настроены.
+Both environments: TimescaleDB 2.21.0, PostgreSQL 16, compression and retention are not configured.
 
 | | `grms` (2026-11-10) | `cloud` (2026-11-05) |
 |---|---|---|
-| БД целиком | 46 GB | 121 GB |
-| `shuttle_ts_kv` heap | 14,8 GB (~83 байт/строку, норма) | 50 GB (~14 GB данных, ~36 GB пустоты) |
-| `shuttle_ts_kv` индексы | 31 GB (2/3 таблицы) | 69 GB (~30 GB нужных, ~39 GB пустоты) |
-| Строк | ~191 млн | ~214 млн |
-| Данные с | 2025-02 | 2025-10 |
-| Рост | ~4,2 GB в месяц (~1,5 GB heap + ~2,7 GB индексов) | |
-| Логи `*_LOGS` | ~2–3 тыс. строк в неделю, незначительно | ~107 тыс. строк в сутки, 42% байт записи |
-| Bloat heap (самый большой чанк) | 31% свободного места | 91% свободного места |
+| Whole database | 46 GB | 121 GB |
+| `shuttle_ts_kv` heap | 14.8 GB (~83 bytes/row, normal) | 50 GB (~14 GB of data, ~36 GB of free space) |
+| `shuttle_ts_kv` indexes | 31 GB (2/3 of the table) | 69 GB (~30 GB needed, ~39 GB of free space) |
+| Rows | ~191M | ~214M |
+| Data since | 2025-02 | 2025-10 |
+| Growth | ~4.2 GB per month (~1.5 GB heap + ~2.7 GB indexes) | |
+| `*_LOGS` logs | ~2–3K rows per week, negligible | ~107K rows per day, 42% of written bytes |
+| Heap bloat (the largest chunk) | 31% free space | 91% free space |
 
-**`grms`: проблема в объёме и индексах, а не в bloat.** Телеметрия хранится построчно, на каждую строку
-приходится ~83 байта heap и ~175 байт в четырёх индексах. Таблица растёт на ~50 GB в год. Compression
-решает это напрямую: колоночный формат и отсутствие построчных индексов на старых чанках.
+**`grms`: the problem is volume and indexes, not bloat.** Telemetry is stored row by row, each row takes
+~83 bytes of heap and ~175 bytes in four indexes. The table grows by ~50 GB a year. Compression
+solves this directly: a columnar format and no per-row indexes on old chunks.
 
-**`cloud`: проблема в bloat от удалённых логов.** Причины:
+**`cloud`: the problem is bloat from deleted logs.** Reasons:
 
-- Логи устройств (ключи `*_LOGS`) пишутся в `shuttle_ts_kv` вместе с телеметрией: ~14% строк, ~42% байт
-  (~107 тыс. строк и ~33 MB в сутки). `delete_old_logs` удалял их через 7 дней `DELETE`-ом. Место в старых
-  дневных чанках освобождалось, но не переиспользовалось: новые строки пишутся только в текущий чанк.
-  На июльском чанке `pgstattuple_approx` показал 91% свободного места, плотность индексов 10–57%.
-- `aggregate_table_ts_kv` (дедуп) и `delete_old_logs` каждую ночь падают по `task_soft_time_limit=300`.
-  `delete_old_logs` — один `DELETE` в одной транзакции, при таймауте он откатывается целиком.
-- Compression и retention не настроены, таблица растёт без ограничений.
+- Device logs (`*_LOGS` keys) are written to `shuttle_ts_kv` together with telemetry: ~14% of rows, ~42% of bytes
+  (~107K rows and ~33 MB per day). `delete_old_logs` deleted them with `DELETE` after 7 days. Space in old
+  daily chunks was freed but not reused: new rows are written only to the current chunk.
+  On a July chunk `pgstattuple_approx` showed 91% free space, index density 10–57%.
+- `aggregate_table_ts_kv` (deduplication) and `delete_old_logs` fail every night on `task_soft_time_limit=300`.
+  `delete_old_logs` is one `DELETE` in one transaction, on a timeout it is rolled back entirely.
+- Compression and retention are not configured, the table grows without limit.
 
-Термины:
+Terms:
 
-- **Compression**: TimescaleDB перекладывает старый чанк в колоночный формат. Строки группируются по
-  `segmentby`, сортируются по `orderby` и упаковываются пачками до 1000 значений, каждая колонка
-  сжимается своим алгоритмом. Построчные B-tree индексы сжатому чанку не нужны. Данные пишутся в новую
-  внутреннюю таблицу, исходный чанк очищается (truncate), место возвращается ОС, bloat исчезает. Чтение
-  прозрачно для кода. В TimescaleDB ≥ 2.18 это называется *columnstore*, старые имена функций ниже
-  работают как алиасы.
-- **Retention**: фоновая задача удаляет чанки старше заданного возраста через `drop_chunks`, то есть
-  `DROP TABLE` чанка целиком. Это мгновенно, место возвращается сразу. Удаляется **всё** в чанке.
+- **Compression**: TimescaleDB converts an old chunk to a columnar format. Rows are grouped by
+  `segmentby`, sorted by `orderby` and packed in batches of up to 1000 values, each column is
+  compressed with its own algorithm. A compressed chunk needs no per-row B-tree indexes. The data goes to a new
+  internal table, the original chunk is truncated, the space returns to the OS and the bloat is gone. Reading
+  is transparent for the code. In TimescaleDB ≥ 2.18 this is called *columnstore*, the old function names below
+  work as aliases.
+- **Retention**: a background job removes chunks older than a given age with `drop_chunks`, that is
+  a `DROP TABLE` of the whole chunk. It is instant and the space returns at once. **Everything** in the chunk is deleted.
 
 ---
 
-## 2. Решение и порядок шагов
+## 2. Decision and order of steps
 
-**Логи не удаляются и не выносятся в отдельную таблицу.** Они остаются в `shuttle_ts_kv`, сжимаются вместе
-с телеметрией и живут столько же. Регулярных `DELETE` по таблице больше нет, поэтому новый bloat не
-появляется, а старый уходит при сжатии.
+**Logs are not deleted and not moved to a separate table.** They stay in `shuttle_ts_kv`, are compressed together
+with telemetry and live as long as it does. There are no more regular `DELETE`s on the table, so no new bloat
+appears, and the old one goes away with compression.
 
-Цена решения:
+The price of this decision:
 
-- логи копятся: ~33 MB в сутки несжатыми, после сжатия порядка 2–5 GB в год (уточнить на пилоте);
-- срок хранения у логов и телеметрии общий (шаг 5);
-- мусорные ключи (`Test_LOGS`, `f_LOGS`, дубли `RoomIo`/`roomio`/`Roomio`, `KNX`/`knx`, `Fanvil`/`fanvil`)
-  тоже хранятся. Их надо убирать на стороне шлюзов, а не удалением из БД.
+- logs accumulate: ~33 MB per day uncompressed, about 2–5 GB per year after compression (to be refined in the pilot);
+- logs and telemetry share one retention period (step 5);
+- junk keys (`Test_LOGS`, `f_LOGS`, the duplicates `RoomIo`/`roomio`/`Roomio`, `KNX`/`knx`, `Fanvil`/`fanvil`)
+  are stored too. They should be removed on the gateway side, not by deleting from the database.
 
-Порядок:
+Order:
 
-| Шаг | Что | Как | Риск |
+| Step | What | How | Risk |
 |---|---|---|---|
-| 0 | Бэкап вне сервера, проверки | вручную | — |
-| 1 | Убрать `delete_old_logs` и `aggregate_table_ts_kv` | деплой кода | нет: задачи и так не работают |
-| 2 | Включить compression и сжать **один** чанк, замерить | вручную, ночью | низкий, откат одной командой |
-| 3 | Миграция: compression (идемпотентно) + политика с лимитом чанков за запуск | деплой кода | низкий |
-| 4 | Политика постепенно сжимает бэклог; наблюдать, поднимать лимит | наблюдение | средний: нагрузка ночью |
-| 5 | Retention | миграция после решения бизнеса | необратимо |
+| 0 | Off-server backup, checks | manually | — |
+| 1 | Remove `delete_old_logs` and `aggregate_table_ts_kv` | code deploy | none: the tasks do not work anyway |
+| 2 | Enable compression and compress **one** chunk, measure | manually, at night | low, rollback with one command |
+| 3 | Migration: compression (idempotent) + a policy with a limit of chunks per run | code deploy | low |
+| 4 | The policy gradually compresses the backlog; watch it, raise the limit | observation | medium: load at night |
+| 5 | Retention | migration after a business decision | irreversible |
 
-Шаг 1 обязательно раньше шага 3: compression несовместим с регулярными `DELETE` по старым данным.
+Step 1 must come before step 3: compression is incompatible with regular `DELETE`s on old data.
 
-**Ветки и деплой.** Прод собирается из `stable` (образ `latest`) и выкатывается ручными CI-джобами
-`cloud-backend` и `grms-backend` (`make $MAKE_ENV deploy-backend`). Изменения шагов 1 и 3 делаются в
-`stable` и потом вливаются в `dev`. Пути в этом документе указаны для `stable`. В `dev` настройки
-разнесены по `config/settings/components/`, поэтому при слиянии `stable` → `dev` будет конфликт:
-`CELERY_BEAT_SCHEDULE` в `dev` лежит в `config/settings/components/celery.py`.
+**Branches and deploy.** Production is built from `stable` (the `latest` image) and rolled out with the manual CI jobs
+`cloud-backend` and `grms-backend` (`make $MAKE_ENV deploy-backend`). The changes of steps 1 and 3 are made in
+`stable` and then merged into `dev`. The paths in this document are for `stable`. In `dev` the settings
+are split across `config/settings/components/`, so merging `stable` → `dev` will conflict:
+`CELERY_BEAT_SCHEDULE` in `dev` is in `config/settings/components/celery.py`.
 
-**Миграция применяется на каждом окружении**, куда выкатывается образ (`entrypoint.sh` → `migrate`
-при старте `backend`). Это произойдёт при **любом** следующем деплое `stable`, не только при
-целевом. Поэтому бэклог сжимает сама политика с ограничением чанков за запуск, а не ручной скрипт: на
-любом окружении сжатие идёт постепенно, без разового прохода по всей таблице. Порядок выкатки:
-сначала `grms` (пилот, миграция, несколько ночей наблюдения), затем `cloud`. Перед деплоем шага 3 на
-каждом окружении выполнить шаг 0. Пока `cloud` не готов, не выкатывать на него `stable` с миграцией.
+**The migration is applied on every environment** the image is rolled out to (`entrypoint.sh` → `migrate`
+when `backend` starts). This happens on **any** next deploy of `stable`, not only on the
+intended one. That is why the backlog is compressed by the policy itself, limited in chunks per run, and not by a manual script: on
+any environment compression goes gradually, without a single pass over the whole table. Rollout order:
+first `grms` (pilot, migration, several nights of observation), then `cloud`. Before deploying step 3 on
+each environment do step 0. Until `cloud` is ready, do not roll out `stable` with the migration to it.
 
 ---
 
-## 3. Как выполнять ручные команды
+## 3. How to run manual commands
 
-Подключаться **напрямую к Postgres**, не через PgBouncer (transaction pooling не подходит для
-долгих операций и `SET` на сессию):
+Connect **directly to Postgres**, not through PgBouncer (transaction pooling does not suit
+long operations and session-level `SET`):
 
 ```bash
 cd ~/GRMS/deploy
 docker exec -it postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 ```
 
-В начале каждой сессии, где что-то меняется:
+At the start of every session that changes something:
 
 ```sql
 SET lock_timeout = '5s';        -- fail fast instead of queueing behind other locks (and blocking inserts)
@@ -121,50 +121,50 @@ SET statement_timeout = 0;
 \timing on
 ```
 
-Если команда упала по `lock_timeout`, повторить позже. Ждать блокировку на проде нельзя: пока
-`ALTER`/`compress_chunk` стоит в очереди, за ним встают вставки mq-async.
+If a command fails on `lock_timeout`, repeat it later. Never wait for a lock in production: while
+`ALTER`/`compress_chunk` is queued, the inserts of mq-async queue up behind it.
 
-Изменяющие команды выполнять **не во время бэкапа**: `make_backup.sh` запускает `pg_dump` в 00:00 (по
-времени сервера). `pg_dump` держит блокировку на все таблицы до конца дампа, и `compress_chunk` будет
-ждать его.
+Run changing commands **not during a backup**: `make_backup.sh` starts `pg_dump` at 00:00 (server
+time). `pg_dump` holds a lock on all tables until the dump ends, and `compress_chunk` will
+wait for it.
 
 ---
 
-## 4. Шаг 0. Подготовка
+## 4. Step 0. Preparation
 
-**1. Бэкап вне сервера.** `make_backup.sh` хранит один дамп в `/tmp/backups` на том же сервере и удаляет
-его перед следующим запуском. Перед началом скопировать последний дамп за пределы сервера
-(`scp`/`rsync`), убедиться, что он полный. Восстановление дампа TimescaleDB — только через
-`SELECT timescaledb_pre_restore();` … `SELECT timescaledb_post_restore();` и в ту же версию расширения.
+**1. Off-server backup.** `make_backup.sh` keeps one dump in `/tmp/backups` on the same server and deletes
+it before the next run. Before starting, copy the latest dump off the server
+(`scp`/`rsync`) and make sure it is complete. A TimescaleDB dump is restored only with
+`SELECT timescaledb_pre_restore();` … `SELECT timescaledb_post_restore();` and into the same extension version.
 
-**2. Длительность бэкапа.** Нужна, чтобы выбрать окно для сжатия (по умолчанию 03:00):
+**2. Backup duration.** Needed to choose a window for compression (03:00 by default):
 
 ```bash
 ls -l --time-style=full-iso /tmp/backups/
 ```
 
-Время в имени файла — старт `pg_dump`, mtime — окончание.
+The time in the file name is the start of `pg_dump`, mtime is its end.
 
-**3. Версия и фоновые задачи TimescaleDB:**
+**3. Version and background jobs of TimescaleDB:**
 
 ```sql
-SELECT extversion FROM pg_extension WHERE extname = 'timescaledb';   -- 2.32.x (до deploy/UPGRADE.md: 2.21.x)
+SELECT extversion FROM pg_extension WHERE extname = 'timescaledb';   -- 2.32.x (before deploy/UPGRADE.md: 2.21.x)
 SHOW timescaledb.max_background_workers;                             -- default 16
 SELECT job_id, application_name, proc_name, hypertable_name, schedule_interval
 FROM timescaledb_information.jobs;
 ```
 
-**4. Место на диске:**
+**4. Disk space:**
 
 ```bash
 df -h /var/lib/docker
 docker exec postgres du -sh /var/lib/postgresql/18/docker/pg_wal   # PostgreSQL 16: /var/lib/postgresql/data/pg_wal
 ```
 
-Само сжатие места почти не требует: сжатая копия маленькая, исходник очищается сразу после.
-Место нужно на **откат**: распаковка возвращает несжатый размер (без bloat). Полный откат — до ~45 GB.
+Compression itself needs almost no space: the compressed copy is small, the original is cleared right after.
+Space is needed for a **rollback**: decompression brings back the uncompressed size (without bloat). A full rollback needs up to ~45 GB.
 
-**5. Замеры «до»** (сохранить вывод):
+**5. "Before" measurements** (save the output):
 
 ```sql
 SELECT pg_size_pretty(pg_database_size(current_database()));
@@ -172,7 +172,7 @@ SELECT * FROM hypertable_detailed_size('shuttle_ts_kv');
 SELECT count(*) FROM show_chunks('shuttle_ts_kv');
 ```
 
-**6. Нет ли реплик и слотов** (иначе WAL от сжатия будет копиться):
+**6. Are there replicas or slots** (otherwise WAL from compression will pile up):
 
 ```sql
 SELECT slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS lag
@@ -181,24 +181,24 @@ FROM pg_replication_slots;
 
 ---
 
-## 5. Шаг 1. Убрать DELETE-задачи
+## 5. Step 1. Remove the DELETE tasks
 
-Изменения в коде (ветка `stable`):
+Code changes (branch `stable`):
 
-- `config/settings.py`: удалить из `CELERY_BEAT_SCHEDULE` `clean_logs` (00:00) и `aggregate-ts-kv` (03:00);
-- `config/celery.py`: удалить их маршруты из `task_routes`;
-- `apps/shuttle/tasks.py`: удалить `delete_old_logs`, `aggregate_table_ts_kv` и `deduplicate_ts_kv`
-  (других вызовов нет).
+- `config/settings.py`: remove `clean_logs` (00:00) and `aggregate-ts-kv` (03:00) from `CELERY_BEAT_SCHEDULE`;
+- `config/celery.py`: remove their routes from `task_routes`;
+- `apps/shuttle/tasks.py`: remove `delete_old_logs`, `aggregate_table_ts_kv` and `deduplicate_ts_kv`
+  (there are no other calls).
 
-`celery-beat` запускается как `celery -A config beat` без `--scheduler`, `CELERY_BEAT_SCHEDULER` не
-задан. Значит, работает `PersistentScheduler` из настроек, а не `django_celery_beat` (приложение
-установлено, но не используется). После перезапуска с новым конфигом удалённые записи пропадают из
-расписания сами. Деплой: CI-джобы `cloud-backend`, `grms-backend`.
+`celery-beat` runs as `celery -A config beat` without `--scheduler`, and `CELERY_BEAT_SCHEDULER` is not
+set. So the `PersistentScheduler` from the settings is used, not `django_celery_beat` (the app is
+installed but not used). After a restart with the new config the removed entries disappear from the
+schedule by themselves. Deploy: the CI jobs `cloud-backend`, `grms-backend`.
 
-Если на окружении между деплоями останется задача из старого образа в очереди `low`, воркер с новым
-кодом отклонит её как незарегистрированную (`Received unregistered task`). Это безвредно.
+If a task from the old image is left in the `low` queue between deploys, a worker with the new
+code rejects it as unregistered (`Received unregistered task`). This is harmless.
 
-Проверка на следующий день (в 00:00 и 03:00 задач быть не должно):
+Check on the next day (there must be no tasks at 00:00 and 03:00):
 
 ```bash
 docker logs celery-low --since 24h 2>&1 | grep -E "delete_old_logs|aggregate_table_ts_kv|Dedup ts_kv"
@@ -206,13 +206,13 @@ docker logs celery-low --since 24h 2>&1 | grep -E "delete_old_logs|aggregate_tab
 
 ---
 
-## 6. Шаг 2. Пилот на одном чанке
+## 6. Step 2. Pilot on one chunk
 
-Цель: проверить сжатие на реальных данных, получить коэффициент и убедиться, что запросы не
-деградируют. Выполнять ночью, после окончания бэкапа (раздел 3).
+Goal: check compression on real data, get the ratio and make sure that queries do not
+degrade. Do it at night, after the backup ends (section 3).
 
-**1. Включить compression на таблице.** Это только метаданные, данные не трогаются. Настройки должны
-совпадать с миграцией шага 3 один в один:
+**1. Enable compression on the table.** This is metadata only, the data is not touched. The settings must
+match the migration of step 3 exactly:
 
 ```sql
 ALTER TABLE shuttle_ts_kv SET (
@@ -222,16 +222,16 @@ ALTER TABLE shuttle_ts_kv SET (
 );
 ```
 
-- `segmentby = 'entity_id, key'`: почти все запросы фильтруют по устройству и ключу (`get_history`,
-  `get_history_v2`, `tag_logs`, `gateway_logs`). Значения хранятся один раз на пачку, по ним строится
-  индекс сжатого чанка.
-- `orderby = 'ts DESC'`: диапазоны по времени и `ORDER BY ts DESC LIMIT n` (`Meta.ordering = ("-ts",)`).
-- Вместе они покрывают все колонки PK `(ts, key, entity_id)`, это требование TimescaleDB для
-  уникальных ограничений на сжатых данных (`ON CONFLICT` из mq-async продолжит работать).
+- `segmentby = 'entity_id, key'`: almost all queries filter by device and key (`get_history`,
+  `get_history_v2`, `tag_logs`, `gateway_logs`). The values are stored once per batch, and the index of the
+  compressed chunk is built on them.
+- `orderby = 'ts DESC'`: time ranges and `ORDER BY ts DESC LIMIT n` (`Meta.ordering = ("-ts",)`).
+- Together they cover all columns of the PK `(ts, key, entity_id)`, which TimescaleDB requires for
+  unique constraints on compressed data (`ON CONFLICT` from mq-async keeps working).
 
-**2. Выбрать чанк:** старше 14 дней и типичный по размеру. Имена чанков на каждом окружении свои.
-Ниже в примерах — `grms`, `_hyper_1_599_chunk` (2026-09-03, ~58 MB heap + ~106 MB индексов). На `cloud`
-выбрать аналогичный, не самый большой (24 мая).
+**2. Choose a chunk:** older than 14 days and typical in size. Chunk names differ between environments.
+The examples below use `grms`, `_hyper_1_599_chunk` (2026-09-03, ~58 MB heap + ~106 MB indexes). On `cloud`
+choose a similar one, not the largest (24 May).
 
 ```sql
 SELECT chunk_schema || '.' || chunk_name AS chunk, range_start::date
@@ -239,11 +239,11 @@ FROM timescaledb_information.chunks
 WHERE hypertable_name = 'shuttle_ts_kv' AND range_start::date = '2026-09-03';
 ```
 
-**3. Запросы «до».** `EXPLAIN (ANALYZE, BUFFERS)` 3–4 типовых запросов на этот день: история одного ключа
-устройства, tag logs устройства, gateway logs, среднее по тенанту для одного ключа. Это только `SELECT`.
-Сохранить время.
+**3. "Before" queries.** `EXPLAIN (ANALYZE, BUFFERS)` of 3–4 typical queries for that day: the history of one key
+of a device, tag logs of a device, gateway logs, a tenant average for one key. These are `SELECT`s only.
+Save the timings.
 
-**4. Сжать:**
+**4. Compress:**
 
 ```sql
 SELECT compress_chunk('_timescaledb_internal._hyper_1_599_chunk');
@@ -255,13 +255,13 @@ FROM chunk_compression_stats('shuttle_ts_kv')
 WHERE compression_status = 'Compressed';
 ```
 
-`before` включает старый bloat. Для честного коэффициента сравнивать `after` с живыми данными
-(`approx_tuple_len` из `pgstattuple_approx` этого чанка) плюс индексы по ~140 байт на строку.
+`before` includes the old bloat. For a fair ratio compare `after` with the live data
+(`approx_tuple_len` from `pgstattuple_approx` of this chunk) plus indexes at ~140 bytes per row.
 
-**5. Запросы «после».** Те же `EXPLAIN (ANALYZE, BUFFERS)`. В плане должен быть `DecompressChunk`
-с фильтром по `entity_id`/`key`. Время сопоставимо или лучше.
+**5. "After" queries.** The same `EXPLAIN (ANALYZE, BUFFERS)`. The plan must have `DecompressChunk`
+with a filter on `entity_id`/`key`. The time is comparable or better.
 
-**6. Проверить запись в сжатый чанк** (имитация опоздавшего показания, в транзакции с откатом):
+**6. Check writing to a compressed chunk** (imitating a late reading, in a transaction that is rolled back):
 
 ```sql
 BEGIN;
@@ -272,13 +272,13 @@ ON CONFLICT DO NOTHING;   -- expect INSERT 0 0, no error
 ROLLBACK;
 ```
 
-**7. Замерить время.** `\timing` у `compress_chunk` даёт длительность сжатия одного чанка, по ней
-выбирается `maxchunks_to_compress` (шаг 3).
+**7. Measure the time.** `\timing` of `compress_chunk` gives the duration of compressing one chunk, which is used
+to choose `maxchunks_to_compress` (step 3).
 
-**8. Только `cloud`: оценить объём логов.** Сжать также один свежий чанк старше 7 дней (в нём логи ещё
-не удалены) и сравнить `after` с чанком без логов. На `grms` логов почти нет, пункт не нужен.
+**8. `cloud` only: estimate the volume of logs.** Also compress one recent chunk older than 7 days (its logs are not
+deleted yet) and compare `after` with a chunk without logs. `grms` has almost no logs, so skip this there.
 
-Если что-то не так:
+If something is wrong:
 
 ```sql
 SELECT decompress_chunk('_timescaledb_internal._hyper_1_599_chunk');
@@ -288,17 +288,17 @@ ALTER TABLE shuttle_ts_kv SET (timescaledb.compress = false);
 
 ---
 
-## 7. Шаг 3. Миграция: compression и политика
+## 7. Step 3. Migration: compression and policy
 
-Миграция создаётся в `stable` через `./manage.py makemigrations shuttle --empty -n tskv_compression`
-(после `0028_alter_tskvlatest_entity_and_more`, в `dev` номер тот же) и заполняется
-`migrations.RunSQL`. Требования:
+The migration is created in `stable` with `./manage.py makemigrations shuttle --empty -n tskv_compression`
+(after `0028_alter_tskvlatest_entity_and_more`, the number in `dev` is the same) and filled with
+`migrations.RunSQL`. Requirements:
 
-- **Идемпотентно включать compression.** На проде он уже включён на шаге 2, повторный `ALTER` при
-  наличии сжатых чанков может упасть. На других окружениях `ALTER` выполнится впервые.
-- **Политика с ограничением чанков за запуск** (`maxchunks_to_compress`): бэклог сжимается постепенно,
-  на любом окружении.
-- **Время запуска после бэкапа** (03:00 UTC, поправить по результату шага 0).
+- **Enable compression idempotently.** In production it is already enabled in step 2, a repeated `ALTER` with
+  compressed chunks present may fail. On other environments the `ALTER` runs for the first time.
+- **A policy with a limit of chunks per run** (`maxchunks_to_compress`): the backlog is compressed gradually,
+  on any environment.
+- **Start time after the backup** (03:00 UTC, adjust by the result of step 0).
 
 ```sql
 DO $$
@@ -327,15 +327,15 @@ FROM timescaledb_information.jobs
 WHERE proc_name = 'policy_compression' AND hypertable_name = 'shuttle_ts_kv';
 ```
 
-`reverse_sql`: `SELECT remove_compression_policy('shuttle_ts_kv', if_exists => true);`. Отключение
-compression в обратную миграцию не включать: при наличии сжатых чанков оно упадёт (откат — раздел 11).
+`reverse_sql`: `SELECT remove_compression_policy('shuttle_ts_kv', if_exists => true);`. Do not include disabling
+compression in the reverse migration: with compressed chunks present it fails (rollback: section 11).
 
-Окно в 14 дней: опоздавшие данные и `temp_change` пишут в несжатые чанки.
+The 14-day window: late data and `temp_change` write to uncompressed chunks.
 
-Перед деплоем на каждом окружении: шаг 0 (бэкап, место, длительность `pg_dump`). Миграцию прогнать
-локально и в CI (TimescaleDB 2.21): политика создаётся, `alter_job` применяется.
+Before the deploy on each environment: step 0 (backup, space, duration of `pg_dump`). Run the migration
+locally and in CI (TimescaleDB 2.21): the policy is created, `alter_job` is applied.
 
-Проверка после деплоя:
+Check after the deploy:
 
 ```sql
 SELECT job_id, schedule_interval, next_start, config
@@ -344,18 +344,18 @@ FROM timescaledb_information.jobs WHERE proc_name = 'policy_compression';
 
 ---
 
-## 8. Шаг 4. Сжатие бэклога
+## 8. Step 4. Compressing the backlog
 
-Политика каждую ночь сжимает до `maxchunks_to_compress` чанков старше 14 дней, каждый в своей
-транзакции. Сколько это займёт:
+Every night the policy compresses up to `maxchunks_to_compress` chunks older than 14 days, each in its own
+transaction. How long this takes:
 
-- `grms`: ~640 чанков, все до ~60 MB heap + ~110 MB индексов. При 10 за ночь — ~2 месяца, поэтому
-  лимит стоит поднять до 30–50, если пилот покажет сжатие чанка за секунды–десятки секунд.
-- `cloud`: ~370 чанков, есть большие (до 2,8 GB heap в мае). При 10 за ночь — ~5 недель.
+- `grms`: ~640 chunks, all up to ~60 MB heap + ~110 MB indexes. At 10 per night it is ~2 months, so
+  the limit should be raised to 30–50 if the pilot shows that a chunk compresses in seconds to tens of seconds.
+- `cloud`: ~370 chunks, some are large (up to 2.8 GB heap in May). At 10 per night it is ~5 weeks.
 
-Самые старые чанки обычно маленькие и сжимаются быстро.
+The oldest chunks are usually small and compress quickly.
 
-Каждое утро проверять:
+Check every morning:
 
 ```sql
 -- Last run
@@ -367,9 +367,9 @@ SELECT compression_status, count(*) FROM chunk_compression_stats('shuttle_ts_kv'
 SELECT pg_size_pretty(pg_database_size(current_database()));
 ```
 
-И в Grafana: время ответа API и WebSocket, нагрузка CPU и IO БД в окне запуска, задержки mq-async.
+And in Grafana: API and WebSocket response time, CPU and IO load of the database in the run window, mq-async delays.
 
-Если несколько ночей прошли чисто и запуск укладывается в окно до утра, поднять лимит:
+If several nights went cleanly and the run fits into the window before morning, raise the limit:
 
 ```sql
 SELECT alter_job(job_id, config => config || '{"maxchunks_to_compress": 30}')
@@ -377,10 +377,10 @@ FROM timescaledb_information.jobs
 WHERE proc_name = 'policy_compression' AND hypertable_name = 'shuttle_ts_kv';
 ```
 
-Когда бэклог сжат (`Uncompressed` остались только чанки моложе 14 дней), лимит можно оставить: в
-обычном режиме политика сжимает один чанк в сутки.
+When the backlog is compressed (only chunks younger than 14 days are left in `Uncompressed`), the limit can stay: in
+normal operation the policy compresses one chunk a day.
 
-Ускорить вручную (по желанию, ночью, в сессии из раздела 3; по одному чанку на транзакцию):
+To speed it up manually (optional, at night, in a session from section 3; one chunk per transaction):
 
 ```sql
 SELECT format('SELECT compress_chunk(%L);', format('%I.%I', chunk_schema, chunk_name))
@@ -394,28 +394,28 @@ LIMIT 10
 
 ---
 
-## 9. Шаг 5. Retention
+## 9. Step 5. Retention
 
-Срок хранения истории — решение бизнеса (отчёты, договоры с отелями, аудит). Он действует и на
-телеметрию, и на логи. Если в логах есть персональные данные гостей, срок нужно согласовать и с этим.
+How long to keep the history is a business decision (reports, contracts with hotels, audit). It applies to both
+telemetry and logs. If the logs contain personal data of guests, the period has to take that into account too.
 
-Сначала посмотреть, что будет удалено (пример — 2 года):
+First look at what would be deleted (the example is 2 years):
 
 ```sql
 SELECT show_chunks('shuttle_ts_kv', older_than => INTERVAL '730 days');
 ```
 
-Затем миграцией:
+Then with a migration:
 
 ```sql
 SELECT add_retention_policy('shuttle_ts_kv', INTERVAL '730 days', if_not_exists => true);
 ```
 
-`drop_chunks` удаляет и сжатые чанки. **Необратимо**: удалённые данные есть только в бэкапах.
+`drop_chunks` deletes compressed chunks too. **Irreversible**: the deleted data exists only in backups.
 
 ---
 
-## 10. Мониторинг
+## 10. Monitoring
 
 ```sql
 -- Overall effect
@@ -440,45 +440,45 @@ WHERE d.key LIKE '%\_LOGS' AND t.ts >= date_trunc('day', now()) - INTERVAL '1 da
   AND t.ts < date_trunc('day', now());
 ```
 
-Ошибки фоновых задач TimescaleDB пишутся в лог Postgres (`make logs s=postgres`, Loki). Добавить алерт
-на `total_failures > 0` и на рост `pg_database_size`.
+Errors of TimescaleDB background jobs go to the Postgres log (`make logs s=postgres`, Loki). Add an alert
+on `total_failures > 0` and on the growth of `pg_database_size`.
 
 ---
 
-## 11. Откат
+## 11. Rollback
 
-| Что откатить | Как | Условия |
+| What to roll back | How | Conditions |
 |---|---|---|
-| Приостановить сжатие | `SELECT alter_job(<job_id>, scheduled => false);` | мгновенно |
-| Удалить политику | `SELECT remove_compression_policy('shuttle_ts_kv');` | мгновенно |
-| Распаковать чанк | `SELECT decompress_chunk('<chunk>');` | по одному, ночью; места ≈ несжатый размер чанка без bloat |
-| Отключить compression | распаковать **все** чанки, затем `ALTER TABLE shuttle_ts_kv SET (timescaledb.compress = false);` | до ~45 GB свободного места |
-| Retention | `SELECT remove_retention_policy('shuttle_ts_kv');` | удалённые чанки не вернуть |
-| Задачи шага 1 | вернуть код | только переписав их на узкое окно, иначе снова таймауты и bloat |
+| Pause compression | `SELECT alter_job(<job_id>, scheduled => false);` | instant |
+| Remove the policy | `SELECT remove_compression_policy('shuttle_ts_kv');` | instant |
+| Decompress a chunk | `SELECT decompress_chunk('<chunk>');` | one at a time, at night; space ≈ the uncompressed size of the chunk without bloat |
+| Disable compression | decompress **all** chunks, then `ALTER TABLE shuttle_ts_kv SET (timescaledb.compress = false);` | up to ~45 GB of free space |
+| Retention | `SELECT remove_retention_policy('shuttle_ts_kv');` | dropped chunks cannot be brought back |
+| Tasks of step 1 | bring back the code | only after rewriting them for a narrow window, otherwise timeouts and bloat again |
 
 ---
 
-## 12. Ограничения после включения
+## 12. Limitations once enabled
 
-- **Изменения в сжатых данных.** `INSERT`/`UPDATE`/`DELETE` в сжатый чанк работают (включая
-  `bulk_create(ignore_conflicts=True)` → `ON CONFLICT DO NOTHING`), но затронутые пачки распаковываются.
-  Единичные опоздавшие показания допустимы, массовые изменения старых данных — нет. Одна транзакция не
-  может распаковать больше `timescaledb.max_tuples_decompressed_per_dml_transaction` строк (по умолчанию
-  100 000), иначе ошибка. Новый код, удаляющий или правящий историю (в том числе «почистить логи»),
-  писать с этим расчётом.
-- **Изменение схемы.** Добавить nullable-колонку можно. Сменить тип колонки (как в
-  `0026_alter_tskv_str_v_to_textfield.py`), удалить колонку или поменять `segmentby` нельзя, пока есть
-  сжатые чанки: сначала распаковать, потом мигрировать.
-- **Индексы.** Индексы hypertable (`pkey`, `entity_id_ts_idx`, `key_ts_idx`, `ts_idx`) действуют только на
-  несжатые чанки. После сжатия вопрос об удалении `ts_idx`/`key_ts_idx` касается только последних 14 дней.
-  Решать по данным `pg_stat_statements`.
-- **Запросы по старым данным без `entity_id`/`key`.** Фильтр только по времени на сжатых днях распаковывает
-  все пачки в диапазоне. Кто сейчас активно использует `ts_idx` (726 тыс. сканов за 18 дней), неизвестно:
-  при деградации смотреть медленные запросы в логе Postgres.
-- **Бэкап и восстановление.** `pg_dump` сжатой hypertable работает. Восстановление — только с
-  `timescaledb_pre_restore()` / `timescaledb_post_restore()` и в ту же версию TimescaleDB. Параллельный
-  `pg_restore -j` ломает каталог TimescaleDB: порядок, который работает, есть в `deploy/scripts/pg-upgrade-18.sh`.
-- **Тесты.** CI использует TimescaleDB 2.32 (PostgreSQL 18), политика из миграции создаётся и в тестовой БД. Фоновые
-  воркеры там данные не сжимают: чанки свежие.
-- **Расширение `pgstattuple`** было создано на проде во время анализа. Оно ничего не меняет, при желании:
+- **Changes in compressed data.** `INSERT`/`UPDATE`/`DELETE` on a compressed chunk work (including
+  `bulk_create(ignore_conflicts=True)` → `ON CONFLICT DO NOTHING`), but the affected batches are decompressed.
+  Occasional late readings are fine, mass changes of old data are not. One transaction cannot
+  decompress more than `timescaledb.max_tuples_decompressed_per_dml_transaction` rows (100,000 by
+  default), otherwise it fails. New code that deletes or edits history (including "clean up the logs")
+  has to be written with this in mind.
+- **Schema changes.** A nullable column can be added. Changing a column type (as in
+  `0026_alter_tskv_str_v_to_textfield.py`), dropping a column or changing `segmentby` is impossible while there are
+  compressed chunks: decompress first, then migrate.
+- **Indexes.** The hypertable indexes (`pkey`, `entity_id_ts_idx`, `key_ts_idx`, `ts_idx`) apply only to
+  uncompressed chunks. After compression the question of dropping `ts_idx`/`key_ts_idx` concerns only the last 14 days.
+  Decide by the data of `pg_stat_statements`.
+- **Queries on old data without `entity_id`/`key`.** On compressed days a filter by time only decompresses
+  all batches in the range. Who actively uses `ts_idx` now (726K scans in 18 days) is unknown:
+  if things degrade, look at slow queries in the Postgres log.
+- **Backup and restore.** `pg_dump` of a compressed hypertable works. Restore only with
+  `timescaledb_pre_restore()` / `timescaledb_post_restore()` and into the same TimescaleDB version. A parallel
+  `pg_restore -j` breaks the TimescaleDB catalog: the order that works is in `deploy/scripts/pg-upgrade-18.sh`.
+- **Tests.** CI uses TimescaleDB 2.32 (PostgreSQL 18), the policy from the migration is created in the test database too. The background
+  workers compress nothing there: the chunks are fresh.
+- **The `pgstattuple` extension** was created in production during the analysis. It changes nothing; if you like:
   `DROP EXTENSION pgstattuple;`.

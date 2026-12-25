@@ -1,34 +1,34 @@
-План: Отладка mq_async.py с breakpoints
+Plan: debugging mq_async.py with breakpoints
 
-Цель
+Goal
 
-Настроить локальную среду для отладки mq_async.py с возможностью:
-- Использования breakpoints (pdb/IDE debugger)
-- Анализа производительности batch processing
-- Отслеживания ошибок обработки сообщений
-- Проверки работы 2-tier кэширования устройств
-- Понимания общего потока данных
+Set up a local environment for debugging mq_async.py that allows:
+- Using breakpoints (pdb/IDE debugger)
+- Analysing batch processing performance
+- Tracking message processing errors
+- Checking how the 2-tier device caching works
+- Understanding the overall data flow
 
-Предварительные условия
+Prerequisites
 
-- RabbitMQ должен быть запущен (для получения сообщений)
-- Redis должен быть запущен (для кэширования устройств)
-- PostgreSQL с данными (для запросов устройств)
-- Данные тестовых устройств в базе данных
+- RabbitMQ must be running (to receive messages)
+- Redis must be running (for device caching)
+- PostgreSQL with data (for device queries)
+- Test device data in the database
 
-Стратегия: Многоуровневая отладка
+Strategy: multi-level debugging
 
-Уровень 1: Подготовка окружения
+Level 1: Preparing the environment
 
-1.1. Запуск зависимостей через Docker Compose
+1.1. Starting the dependencies with Docker Compose
 
-# Запустить только инфраструктурные сервисы (без django)
+# Start only the infrastructure services (without django)
 cd /Users/bakhodir/Projects/GRMS
 docker compose up -d postgres redis rabbitmq mqtt-broker
 
-1.2. Настройка переменных окружения
+1.2. Setting up environment variables
 
-Создать файл .env.debug для локального запуска:
+Create a .env.debug file for the local run:
 # Database
 POSTGRES_HOST=localhost
 POSTGRES_PORT=5433
@@ -51,22 +51,22 @@ DJANGO_SECRET_KEY=your-secret-key
 DJANGO_DEBUG=True
 DJANGO_SETTINGS_MODULE=config.settings
 
-1.3. Загрузка переменных окружения
+1.3. Loading the environment variables
 
 export $(cat backend/.env.debug | xargs)
 
-Уровень 2: Включение DEBUG логирования
+Level 2: Enabling DEBUG logging
 
-2.1. Временно изменить уровень логирования в mq_async.py
+2.1. Temporarily change the logging level in mq_async.py
 
-Файл: backend/apps/core/management/commands/mq_async.py
+File: backend/apps/core/management/commands/mq_async.py
 
-Добавить после строки 78 (logger = logging.getLogger("core")):
+Add after line 78 (logger = logging.getLogger("core")):
 logger = logging.getLogger("core")
-# ВРЕМЕННО для отладки - установить DEBUG уровень
+# TEMPORARY, for debugging: set the DEBUG level
 logger.setLevel(logging.DEBUG)
 
-# Добавить handler с детальным форматом
+# Add a handler with a detailed format
 debug_handler = logging.StreamHandler()
 debug_handler.setLevel(logging.DEBUG)
 debug_formatter = logging.Formatter(
@@ -76,47 +76,47 @@ debug_formatter = logging.Formatter(
 debug_handler.setFormatter(debug_formatter)
 logger.addHandler(debug_handler)
 
-Эффект: Все logger.debug() вызовы начнут выводиться с указанием строки кода.
+Effect: all logger.debug() calls are printed with the line of code.
 
-2.2. Добавить метрики производительности
+2.2. Add performance metrics
 
-Добавить после импортов:
+Add after the imports:
 import time
 from collections import defaultdict
 
-# Метрики для отладки
+# Metrics for debugging
 batch_processing_times = defaultdict(list)
 device_cache_stats = {"memory_hits": 0, "redis_hits": 0, "db_hits": 0}
 
-Уровень 3: Отладка с breakpoints
+Level 3: Debugging with breakpoints
 
-3.1. Использование Python pdb (встроенный отладчик)
+3.1. Using Python pdb (the built-in debugger)
 
-Ключевые места для breakpoints:
+Key places for breakpoints:
 
-1. Начало обработки batch (строка 260):
+1. Start of batch processing (line 260):
 async def process_batch(self, batch: list[aio_pika.IncomingMessage]):
-    import pdb; pdb.set_trace()  # BREAKPOINT 1: Старт обработки
+    import pdb; pdb.set_trace()  # BREAKPOINT 1: processing starts
     logger.debug(f"[{self.queue_name}] Processing batch: {len(batch)} messages")
 
-2. Валидация сообщений (строка 274):
+2. Message validation (line 274):
 for message in batch:
     try:
-        import pdb; pdb.set_trace()  # BREAKPOINT 2: Валидация каждого сообщения
+        import pdb; pdb.set_trace()  # BREAKPOINT 2: validation of each message
         device, msg = await validate_body(message.body)
 
-3. Кэширование устройств (строка 87 в функции get_device):
+3. Device caching (line 87 in get_device):
 async def get_device(device_id: str, tenant_id=None) -> DeviceType | None:
-    import pdb; pdb.set_trace()  # BREAKPOINT 3: Проверка кэша
+    import pdb; pdb.set_trace()  # BREAKPOINT 3: cache check
     current_time = get_mil_sec() // 1000
 
-4. Batch telemetry processing (строка 293):
+4. Batch telemetry processing (line 293):
 if telemetry_batch:
     try:
-        import pdb; pdb.set_trace()  # BREAKPOINT 4: Обработка телеметрии
+        import pdb; pdb.set_trace()  # BREAKPOINT 4: telemetry processing
         data_only = [(d, t, data) for d, t, data, _ in telemetry_batch]
 
-3.2. Использование IDE Debugger (VS Code / PyCharm)
+3.2. Using an IDE debugger (VS Code / PyCharm)
 
 VS Code Launch Configuration (backend/.vscode/launch.json):
 {
@@ -146,13 +146,13 @@ VS Code Launch Configuration (backend/.vscode/launch.json):
 PyCharm Run Configuration:
 - Script path: /Users/bakhodir/Projects/GRMS/backend/apps/core/management/commands/mq_async.py
 - Working directory: /Users/bakhodir/Projects/GRMS/backend
-- Environment variables: загрузить из .env.debug
+- Environment variables: load from .env.debug
 
-Уровень 4: Специфичные отладочные инструменты
+Level 4: Specific debugging tools
 
-4.1. Профилирование batch processing
+4.1. Profiling batch processing
 
-Добавить декоратор для измерения времени:
+Add a decorator that measures time:
 def timing_decorator(func_name):
     def decorator(func):
         async def wrapper(*args, **kwargs):
@@ -165,14 +165,14 @@ def timing_decorator(func_name):
         return wrapper
     return decorator
 
-# Применить к batch функциям
+# Apply to the batch functions
 @timing_decorator("sync_telemetry_batch")
 async def timed_sync_telemetry_batch(data):
     return await sync_telemetry_batch_async(data)
 
-4.2. Отслеживание кэш-статистики устройств
+4.2. Tracking device cache statistics
 
-Модифицировать функцию get_device (строка 87):
+Modify the get_device function (line 87):
 async def get_device(device_id: str, tenant_id=None) -> DeviceType | None:
     logger.debug(f"[CACHE] Getting device: {device_id}")
 
@@ -199,11 +199,11 @@ async def get_device(device_id: str, tenant_id=None) -> DeviceType | None:
     # Tier 3: Database
     device_cache_stats["db_hits"] += 1
     logger.debug(f"[CACHE] Database query for {device_id} | Stats: {device_cache_stats}")
-    # ... остальной код
+    # ... the rest of the code
 
-4.3. Отслеживание ошибок и requeue
+4.3. Tracking errors and requeue
 
-Модифицировать acknowledge_messages (строка 353):
+Modify acknowledge_messages (line 353):
 async def acknowledge_messages(self, batch: list, message_status: dict):
     success_count = 0
     failure_requeue_count = 0
@@ -234,49 +234,49 @@ async def acknowledge_messages(self, batch: list, message_status: dict):
         f"Rejected: {failure_no_requeue_count}"
     )
 
-Уровень 5: Запуск и отладка
+Level 5: Running and debugging
 
-5.1. Запуск локально с логами
+5.1. Running locally with logs
 
 cd /Users/bakhodir/Projects/GRMS/backend
 python apps/core/management/commands/mq_async.py
 
-5.2. Запуск с pdb
+5.2. Running with pdb
 
 cd /Users/bakhodir/Projects/GRMS/backend
 python -m pdb apps/core/management/commands/mq_async.py
 
-PDB команды:
-- n (next) - следующая строка
-- s (step) - войти в функцию
-- c (continue) - продолжить до следующего breakpoint
-- p variable - вывести значение переменной
-- pp variable - красиво вывести переменную
-- l - показать текущий код
-- w - показать call stack
-- q - выйти
+PDB commands:
+- n (next) - next line
+- s (step) - step into the function
+- c (continue) - continue to the next breakpoint
+- p variable - print the value of a variable
+- pp variable - pretty-print a variable
+- l - show the current code
+- w - show the call stack
+- q - quit
 
-5.3. Генерация тестовых сообщений
+5.3. Generating test messages
 
-Использовать sim_message.py для создания тестовых сообщений:
+Use sim_message.py to create test messages:
 cd /Users/bakhodir/Projects/GRMS/backend
 ./manage.py shell
 
-# В shell
+# In the shell
 from apps.core.management.commands.sim_message import Command
 cmd = Command()
-# Отправить тестовое сообщение телеметрии
+# Send a test telemetry message
 cmd.telemetry(value=25.5, device_id="00136d0a-f59b-4049-a35d-01bf86b07d3e")
 
-Уровень 6: Анализ результатов
+Level 6: Analysing the results
 
-6.1. Метрики производительности
+6.1. Performance metrics
 
-После обработки нескольких batch'ей, добавить в shutdown_gracefully:
+After several batches have been processed, add to shutdown_gracefully:
 async def shutdown_gracefully(self):
     logger.info("Shutting down gracefully...")
 
-    # Вывести статистику
+    # Print the statistics
     logger.info("=" * 60)
     logger.info("PERFORMANCE METRICS:")
     for func_name, times in batch_processing_times.items():
@@ -296,12 +296,12 @@ async def shutdown_gracefully(self):
         logger.info(f"  DB hits: {device_cache_stats['db_hits']} ({device_cache_stats['db_hits']/total_requests*100:.1f}%)")
     logger.info("=" * 60)
 
-    # Остальной код shutdown...
+    # The rest of the shutdown code...
 
-6.2. Проверка потока данных
+6.2. Checking the data flow
 
-Добавить трассировку сообщений:
-# В начале validate_body (строка 137)
+Add message tracing:
+# At the start of validate_body (line 137)
 async def validate_body(body: bytes):
     msg = json.loads(body)
     logger.debug(f"[FLOW] Received message: topic={msg.get('topic')}, device={msg.get('sourceDeviceUUID')}")
@@ -312,59 +312,59 @@ async def validate_body(body: bytes):
     logger.debug(f"[FLOW] Device validated: {device['name']} (tenant={device['tenant_id']})")
     return device, msg
 
-Критические файлы для отладки
+Critical files for debugging
 
-1. Основной файл: backend/apps/core/management/commands/mq_async.py
-2. Кэш устройств: backend/apps/core/management/mq/device_cache.py
-3. Batch обработчики:
+1. Main file: backend/apps/core/management/commands/mq_async.py
+2. Device cache: backend/apps/core/management/mq/device_cache.py
+3. Batch handlers:
   - backend/apps/core/management/mq/telemetry.py
   - backend/apps/core/management/mq/attributes.py
   - backend/apps/core/management/mq/state_device_batch_async.py
-4. Конфигурация: backend/config/settings/components/logging.py (LOGGING)
-5. Симуляция: backend/apps/core/management/commands/sim_message.py
+4. Configuration: backend/config/settings/components/logging.py (LOGGING)
+5. Simulation: backend/apps/core/management/commands/sim_message.py
 
-Порядок выполнения
+Order of execution
 
-1. ✅ Запустить инфраструктуру (postgres, redis, rabbitmq)
-2. ✅ Загрузить тестовые данные (устройства, tenant)
-3. ✅ Настроить .env.debug с правильными параметрами
-4. ✅ Добавить DEBUG logging в mq_async.py
-5. ✅ Добавить метрики производительности и кэш-статистику
-6. ✅ Установить breakpoints в ключевых местах
-7. ✅ Запустить mq_async.py локально через IDE debugger
-8. ✅ Сгенерировать тестовые сообщения через sim_message.py
-9. ✅ Проанализировать логи и метрики
-10. ✅ Итерировать: добавить breakpoints в проблемные места
+1. ✅ Start the infrastructure (postgres, redis, rabbitmq)
+2. ✅ Load test data (devices, tenant)
+3. ✅ Set up .env.debug with the right parameters
+4. ✅ Add DEBUG logging to mq_async.py
+5. ✅ Add performance metrics and cache statistics
+6. ✅ Set breakpoints in the key places
+7. ✅ Run mq_async.py locally with an IDE debugger
+8. ✅ Generate test messages with sim_message.py
+9. ✅ Analyse the logs and metrics
+10. ✅ Iterate: add breakpoints in the problem spots
 
-Альтернативные подходы
+Alternative approaches
 
-Подход A: Асинхронный профайлер (для продакшена)
+Approach A: An async profiler (for production)
 
-Использовать aiomonitor для подключения к работающему процессу:
+Use aiomonitor to attach to the running process:
 import aiomonitor
 aiomonitor.start_monitor(loop=asyncio.get_event_loop(), port=50101)
 
-Подход B: Structured logging (для продакшена)
+Approach B: Structured logging (for production)
 
-Заменить простые логи на structured JSON logs:
+Replace plain logs with structured JSON logs:
 import structlog
 logger = structlog.get_logger()
 logger.info("batch_processed", batch_size=len(batch), duration=elapsed)
 
-Подход C: Отладка в Docker с удаленным debugger
+Approach C: Debugging in Docker with a remote debugger
 
-Использовать debugpy для подключения VS Code к процессу в контейнере:
+Use debugpy to attach VS Code to the process in the container:
 import debugpy
 debugpy.listen(("0.0.0.0", 5678))
 logger.info("Waiting for debugger attach...")
 debugpy.wait_for_client()
 
-Ожидаемые результаты
+Expected results
 
-После выполнения плана вы сможете:
-- ✅ Ставить breakpoints и пошагово выполнять код
-- ✅ Видеть детальные логи всех операций (batch, cache, db)
-- ✅ Измерять время обработки каждого batch'а
-- ✅ Отслеживать hit rate кэша устройств (memory/redis/db)
-- ✅ Понимать почему сообщения requeue или reject
-- ✅ Анализировать полный поток данных от RabbitMQ до БД
+After completing the plan you will be able to:
+- ✅ Set breakpoints and step through the code
+- ✅ See detailed logs of all operations (batch, cache, db)
+- ✅ Measure the processing time of each batch
+- ✅ Track the hit rate of the device cache (memory/redis/db)
+- ✅ Understand why messages are requeued or rejected
+- ✅ Analyse the full data flow from RabbitMQ to the database
