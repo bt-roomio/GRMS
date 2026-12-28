@@ -1,9 +1,9 @@
 import logging
 from collections import defaultdict
 
-from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 
+from core.utils.group_send import send_to_groups
 from shuttle.utils.has_changed_and_update import has_changed_and_update
 
 logger = logging.getLogger(__name__)
@@ -35,9 +35,7 @@ def publish_updates_batch(updates_by_device: dict[str, list[dict]]):
     # for the whole batch rather than one per device (otherwise room_status recomputes
     # heavy aggregates from the DB N times, and emergency_status sends N messages instead of one).
     tenant_updates: dict[str, list[dict]] = defaultdict(list)
-    # Collect all (group, payload) pairs in the sync part and do the fan-out in ONE
-    # sync<->async boundary crossing: async_to_sync per group_send costs ~9.4 ms (spinning
-    # up the event loop), a serial await in one context ~0.9 ms (10.8x on the dominant cost).
+    # Collect all (group, payload) pairs first and send them in one go.
     sends: list[tuple[str, dict]] = []
 
     for device_id_tenant_id, messages in updates_by_device.items():
@@ -63,12 +61,5 @@ def publish_updates_batch(updates_by_device: dict[str, list[dict]]):
                 continue
             sends.append((f"{base}_{tenant_id}", {"type": handler_type, "updates": changed_messages}))
 
-    if not sends:
-        return
-
-    async def _fanout():
-        for group_name, payload in sends:
-            await channel_layer.group_send(group_name, payload)
-
     logger.debug("publish_updates_batch: fanning out %d group_send(s)", len(sends))
-    async_to_sync(_fanout)()
+    send_to_groups(channel_layer, sends)

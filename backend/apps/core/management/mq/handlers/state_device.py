@@ -2,12 +2,12 @@ import logging
 from collections import defaultdict
 from datetime import timedelta
 
-from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
 from django.utils import timezone
 
 from core.utils.date import to_datetime, to_ms
+from core.utils.group_send import send_to_groups
 from main.models import Device
 from main.observables.device import device_changed_message
 from shuttle.models import AttributeKv
@@ -42,10 +42,8 @@ def is_activity_debounced(connected, active_attr, last_activity_attr, device_sta
 
 
 def _publish_status_batch(devices):
-    """Publish room_status/device for a set of devices with a single sync<->async
-    boundary crossing instead of async_to_sync per publish (~9.4 ms per call due to
-    spinning up the event loop). room_status is collapsed per tenant: it is a single tenant
-    group with an identical payload, so sending it once per device is pointless."""
+    """Publish room_status/device for a set of devices. room_status is collapsed per tenant: it is
+    a single tenant group with an identical payload, so sending it once per device is pointless."""
     channel_layer = get_channel_layer()
     if not channel_layer:
         return
@@ -61,14 +59,7 @@ def _publish_status_batch(devices):
             )
         sends.append(device_changed_message(device))
 
-    if not sends:
-        return
-
-    async def _fanout():
-        for group_name, payload in sends:
-            await channel_layer.group_send(group_name, payload)
-
-    async_to_sync(_fanout)()
+    send_to_groups(channel_layer, sends)
 
 
 def update_activity_devices_batch(device_ids: list, connected: bool = True):

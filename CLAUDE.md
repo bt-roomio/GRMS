@@ -351,7 +351,7 @@ Note: Django will automatically generate migrations. Never write migrations manu
 - JWT auth implemented as middleware wrapper (JWTAuthMiddlewareStack)
 
 ### Database Connection Management
-- Pooling is handled by PgBouncer (transaction mode) in front of Postgres, so Django uses `CONN_MAX_AGE=0`
+- Pooling is handled by PgBouncer (transaction mode) in front of Postgres, so Django uses `CONN_MAX_AGE=0`; `celery-realtime` keeps its client connections between tasks (`DB_CONN_MAX_AGE=60`, which also sets `CELERY_DB_REUSE_MAX`, otherwise Celery closes them after every task)
 - `mq-async` connects directly to Postgres (`POSTGRES_HOST=postgres`), bypassing PgBouncer — transaction pooling is incompatible with its long-lived async connections
 - Each process sets its own `PGAPPNAME` for PostgreSQL monitoring (`grms-backend`, `grms-celery-critical`, `grms-mq-async`, ...)
 

@@ -293,6 +293,8 @@ services:
     environment:
       <<: *celery-env
       PGAPPNAME: grms-celery-realtime
+      # Many short tasks per second: a new PgBouncer connection for each cost more than its queries.
+      DB_CONN_MAX_AGE: "60"
     volumes: *celery-volumes
     command: celery -A config worker -Q realtime -n realtime@%h -c 8 --prefetch-multiplier=4 --max-tasks-per-child=200
     tmpfs:

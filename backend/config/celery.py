@@ -1,6 +1,7 @@
 import os
 
-from celery import Celery
+from celery import Celery, signals
+from django.db import close_old_connections
 from kombu import Queue
 
 from config.celery_liveness import LivenessProbe
@@ -14,6 +15,17 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 app.autodiscover_tasks()
 # Heartbeat file for the workers' Docker healthcheck (see config.celery_liveness).
 app.steps["consumer"].add(LivenessProbe)
+
+
+@signals.task_prerun.connect
+def refresh_db_connections(task=None, **kwargs):
+    """Drop expired and broken database connections before a task, as Django does before a request.
+
+    Celery itself leaves them alone once CELERY_DB_REUSE_MAX is set, so without this every task after a
+    PgBouncer restart would fail on the dead connection. It also arms CONN_HEALTH_CHECKS for the task.
+    """
+    if not task.request.is_eager:  # an eager task runs on its caller's connection
+        close_old_connections()
 
 
 # Logging setup for workers/beat (setup_logging receiver) lives in

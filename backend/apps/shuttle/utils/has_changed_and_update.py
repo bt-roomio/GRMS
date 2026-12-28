@@ -50,7 +50,7 @@ def has_changed_attrs(device_id: str, updates: list[dict]) -> list[dict]:
         old_value = cached.get(update_key)
         new_value = update.get("value")
 
-        if update.get("key", "").endswith("_LOGS") or old_value is not new_value:
+        if update.get("key", "").endswith("_LOGS") or old_value != new_value:
             changed.append(update)
             cached[update_key] = new_value
 

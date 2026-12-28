@@ -1,8 +1,10 @@
 import os
+import sys
 
 from celery.schedules import crontab
 
 from config.settings.components.base import TIME_ZONE
+from config.settings.components.database import DATABASES
 
 CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://redis:6379/0")
 CELERY_TASK_IGNORE_RESULT = True
@@ -10,6 +12,12 @@ CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", "redis://redis:6379/1
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_ENABLE_UTC = True
+
+# Celery closes the database connection before and after every task, whatever CONN_MAX_AGE says, unless this
+# is set. With persistent connections (DB_CONN_MAX_AGE) leave closing them to Django: see
+# refresh_db_connections in config/celery.py.
+if DATABASES["default"]["CONN_MAX_AGE"]:
+    CELERY_DB_REUSE_MAX = sys.maxsize
 
 CELERY_BEAT_SCHEDULE = {
     "auto-checkout": {
