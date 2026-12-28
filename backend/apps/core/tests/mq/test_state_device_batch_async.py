@@ -6,7 +6,7 @@ publish) is mocked, so these run without a database. AttributeKv/Device model cl
 semantics — that is exactly what the bulk_update pk-guard depends on.
 """
 
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.test import override_settings
@@ -14,6 +14,7 @@ from django.test import override_settings
 from core.management.mq.handlers import state_device_batch_async as sad
 from core.utils.date import to_datetime
 from shuttle.models import AttributeKv
+from shuttle.services import state_history
 
 
 def _patch_io(stack: ExitStack, cache: dict, sub_id: str = "d1", db_attrs=None, device_rows=None):
@@ -33,6 +34,10 @@ def _patch_io(stack: ExitStack, cache: dict, sub_id: str = "d1", db_attrs=None, 
     )
     stack.enter_context(patch.object(sad, "publish_room_status_async", new=AsyncMock()))
     stack.enter_context(patch.object(sad, "publish_device_async", new=AsyncMock()))
+
+    ns.record_history = stack.enter_context(patch.object(state_history, "record_state_history", MagicMock()))
+    stack.enter_context(patch.object(state_history, "transaction", MagicMock(atomic=nullcontext)))
+    stack.enter_context(patch.object(state_history, "existing_device_ids", side_effect=lambda ids: set(map(str, ids))))
 
     attr_objs = MagicMock()
     attr_objs.filter.return_value.order_by.return_value = db_attrs or []
@@ -171,3 +176,6 @@ async def test_disconnect_is_never_debounced():
 
     updated = ns.attr_objs.bulk_update.call_args[0][0]
     assert any(a.attribute_key == "active" and a.bool_v is False for a in updated)
+    recorded, ts = ns.record_history.call_args[0]
+    assert [a.bool_v for a in recorded if a.attribute_key == "active"] == [False]
+    assert ts == to_datetime(NOW)

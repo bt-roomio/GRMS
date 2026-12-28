@@ -16,6 +16,7 @@ from main.observables.device import publish_device_async
 from main.observables.room_status_async import publish_room_status_async
 from shuttle.models import AttributeKv
 from shuttle.services.attribute_kv_async import publish_updates_attribute_batch_async
+from shuttle.services.state_history import save_activity_attributes
 from shuttle.utils.has_changed_and_update import (
     get_cached_attributes_batch,
     invalidate_attributes_cache,
@@ -239,23 +240,18 @@ async def sync_state_device_batch_async(batch: list[tuple]):
     )
 
     # Step 4: Bulk DB operations (async)
-    if to_update:
+    if to_update or to_create:
 
-        def _bulk_update(_attrs=to_update):
+        def _save_attributes():
             close_old_connections()
-            AttributeKv.objects.bulk_update(_attrs, fields=["bool_v", "long_v", "last_update_ts", "entity_type"])
+            save_activity_attributes(to_update, to_create, now)
 
-        await sync_to_async(_bulk_update, thread_sensitive=False)()
-        logger.debug("[state_device_batch_async] Bulk updated %d AttributeKv records", len(to_update))
-
-    if to_create:
-
-        def _bulk_create(_attrs=to_create):
-            close_old_connections()
-            AttributeKv.objects.bulk_create(_attrs, ignore_conflicts=True)
-
-        await sync_to_async(_bulk_create, thread_sensitive=False)()
-        logger.debug("[state_device_batch_async] Bulk created %d AttributeKv records", len(to_create))
+        await sync_to_async(_save_attributes, thread_sensitive=False)()
+        logger.debug(
+            "[state_device_batch_async] Bulk updated %d and created %d AttributeKv records",
+            len(to_update),
+            len(to_create),
+        )
 
         # Add the created attributes to attr_map_by_device for the WebSocket publish
         for attr in to_create:

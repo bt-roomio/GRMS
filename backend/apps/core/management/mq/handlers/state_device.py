@@ -12,6 +12,7 @@ from main.models import Device
 from main.observables.device import device_changed_message
 from shuttle.models import AttributeKv
 from shuttle.services.attribute_kv import publish_updates_attribute_batch
+from shuttle.services.state_history import save_activity_attributes
 from shuttle.utils.has_changed_and_update import (
     get_cached_attributes_batch,
     invalidate_attributes_cache,
@@ -234,13 +235,10 @@ def update_activity_devices_batch(device_ids: list, connected: bool = True):
         device_needs_update_map[device_id] = device_needs_update
 
     # Step 4: Bulk write to the DB
-    if to_update:
-        AttributeKv.objects.bulk_update(to_update, fields=["bool_v", "long_v", "last_update_ts", "entity_type"])
+    save_activity_attributes(to_update, to_create, now)
 
-    if to_create:
-        AttributeKv.objects.bulk_create(to_create, ignore_conflicts=True)
-        for attr in to_create:
-            attr_map_by_device.setdefault(attr.entity_id, {})[attr.attribute_key] = attr
+    for attr in to_create:
+        attr_map_by_device.setdefault(attr.entity_id, {})[attr.attribute_key] = attr
 
     if connect_ids:
         Device.objects.filter(id__in=connect_ids).update(status=True)

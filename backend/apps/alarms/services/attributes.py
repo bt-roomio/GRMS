@@ -8,12 +8,14 @@ and no schema changes are needed to add the next toggle.
 
 from typing import Any
 
+from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from alarms.constants import ATTR_GATEWAY_ACTIVE
 from main.models import Device
 from shuttle.models import AttributeKv
+from shuttle.services.state_history import record_state_history
 
 ENTITY_TYPE = "DEVICE"
 
@@ -54,7 +56,7 @@ def set_gateway_active(device_ids, value: bool) -> int:
     repeat the guard in each rule.
 
     ``device_ids`` is an iterable of ids or a single-column queryset; a
-    queryset stays a subquery, so the ids never travel through Python.
+    queryset stays a subquery, so only the ids that change travel through Python.
     """
     if not isinstance(device_ids, QuerySet):
         device_ids = list(device_ids)
@@ -81,12 +83,33 @@ def set_gateway_active(device_ids, value: bool) -> int:
         )
         for device_id in missing_ids
     ]
-    if missing:
-        AttributeKv.objects.bulk_create(missing, ignore_conflicts=True)
 
-    # Only rows that actually differ, so a steady installation writes nothing.
-    stale = AttributeKv.objects.filter(**scope).filter(Q(bool_v=not value) | Q(bool_v__isnull=True))
-    return len(missing) + stale.update(bool_v=value, last_update_ts=now)
+    # Overlapping watchdog runs must not both report the same change: the second one waits on
+    # the row locks and then no longer matches the rows the first one has changed.
+    with transaction.atomic():
+        created = []
+        if missing:
+            AttributeKv.objects.bulk_create(missing, ignore_conflicts=True)
+            # Ids are generated here, so only the rows that were really inserted are found.
+            created = list(AttributeKv.objects.filter(id__in=[attribute.id for attribute in missing]))
+
+        # Only rows that actually differ, so a steady installation writes nothing.
+        stale = list(
+            AttributeKv.objects.select_for_update()
+            .filter(**scope)
+            .filter(Q(bool_v=not value) | Q(bool_v__isnull=True))
+            .order_by("id")
+        )
+        if stale:
+            AttributeKv.objects.filter(id__in=[attribute.id for attribute in stale]).update(
+                bool_v=value, last_update_ts=now
+            )
+            for attribute in stale:
+                attribute.bool_v = value
+
+        changed = created + stale
+        record_state_history(changed, now)
+    return len(changed)
 
 
 def get_server_attribute(device_id, key: str, default: Any = None) -> Any:

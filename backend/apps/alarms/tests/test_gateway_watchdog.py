@@ -5,7 +5,7 @@ from alarms.tests.base import DEVICE_ID, FOREIGN_DEVICE_ID, OTHER_DEVICE_ID, Ala
 from core.utils.date import to_datetime
 from core.utils.get_time import get_mil_sec
 from main.models import Device
-from shuttle.models import AttributeKv, Relation
+from shuttle.models import AttributeKv, Relation, TsKv
 
 GATEWAY_ID = OTHER_DEVICE_ID
 SECOND_GATEWAY_ID = FOREIGN_DEVICE_ID
@@ -61,6 +61,30 @@ class GatewayWatchdogTest(AlarmTestCase):
         self.tick()
 
         self.assertIs(self.gateway_active(), False)
+
+    def history(self, key, device_id=DEVICE_ID):
+        rows = TsKv.objects.filter(entity_id=device_id, key__key=key, ts__gte=to_datetime(self.now))
+        return list(rows.order_by("ts").values_list("bool_v", flat=True))
+
+    def test_every_change_is_written_to_the_history_once(self):
+        self.gateway_state(active=True, active_age_sec=300, activity_age_sec=300)
+        self.set_attribute("active", True)
+        self.set_attribute("gatewayActive", True)
+
+        self.tick()
+        self.tick()
+
+        self.assertEqual(self.history("active", GATEWAY_ID), [False])
+        self.assertEqual(self.history("active"), [False])
+        self.assertEqual(self.history("gatewayActive"), [False])
+
+        self.gateway_state(active=True, active_age_sec=0, activity_age_sec=0)
+        self.tick()
+
+        self.assertEqual(self.history("gatewayActive"), [False, True])
+        row = TsKv.objects.filter(entity_id=DEVICE_ID, key__key="gatewayActive").latest("ts")
+        attribute = AttributeKv.objects.get(entity_id=DEVICE_ID, attribute_key="gatewayActive")
+        self.assertEqual(row.ts, attribute.last_update_ts)
 
     def test_a_short_disconnect_does_not_suppress_the_devices(self):
         self.gateway_state(active=False, active_age_sec=10, activity_age_sec=10)

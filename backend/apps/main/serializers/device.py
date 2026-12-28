@@ -12,6 +12,7 @@ from main.serializers.device_credentials import DeviceCredentialsSerializer
 from main.serializers.device_profile import SimpleDeviceProfileSerializer
 from main.utils.has_roomio_node import has_roomio_node
 from shuttle.models import AttributeKv
+from shuttle.services.state_history import record_state_history
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +142,8 @@ class DeviceSerializer(serializers.ModelSerializer):
         # missing attribute makes that filter false. A device with no gateway
         # would otherwise never be able to raise the alarm at all; the watchdog
         # takes the flag over from here.
-        set_server_attribute(instance.id, ATTR_GATEWAY_ACTIVE, True)
+        gateway_active = set_server_attribute(instance.id, ATTR_GATEWAY_ACTIVE, True)
+        record_state_history([gateway_active], gateway_active.last_update_ts)
         return instance
 
     def update(self, instance, validated_data):

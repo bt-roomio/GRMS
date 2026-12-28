@@ -2,6 +2,7 @@ import logging
 from collections import defaultdict
 
 from django.core.management.base import BaseCommand
+from django.db import transaction
 from django.utils import timezone
 
 from alarms.services.attributes import set_gateway_active
@@ -9,6 +10,7 @@ from core.utils.date import to_ms
 from core.utils.get_time import get_mil_sec
 from shuttle.models import AttributeKv, Relation
 from shuttle.services.attribute_kv import publish_updates_attribute_batch
+from shuttle.services.state_history import record_state_history
 
 logger = logging.getLogger(__name__)
 
@@ -155,13 +157,16 @@ class Command(BaseCommand):
 
         # Bulk update gateway attributes and entities
         if attrs_to_update:
-            AttributeKv.objects.bulk_update(attrs_to_update, ["bool_v"])
+            deactivated_at = timezone.now()
+            with transaction.atomic():
+                AttributeKv.objects.bulk_update(attrs_to_update, ["bool_v"])
+                record_state_history(attrs_to_update, deactivated_at)
             # Update entities individually due to potential for different entity types
             for entity in entities_to_update:
                 entity.save(update_fields=["status"])
 
             # Publish WebSocket updates for deactivated gateways
-            self._publish_deactivation_updates(attrs_to_update, timezone.now())
+            self._publish_deactivation_updates(attrs_to_update, deactivated_at)
 
         # Handle related devices for inactive gateways
         related_deactivated = 0
@@ -321,7 +326,9 @@ class Command(BaseCommand):
         # Bulk update
         if attrs_to_update:
             current_time = timezone.now()
-            AttributeKv.objects.bulk_update(attrs_to_update, ["bool_v"])
+            with transaction.atomic():
+                AttributeKv.objects.bulk_update(attrs_to_update, ["bool_v"])
+                record_state_history(attrs_to_update, current_time)
             for entity in entities_to_update:
                 entity.save(update_fields=["status"])
 

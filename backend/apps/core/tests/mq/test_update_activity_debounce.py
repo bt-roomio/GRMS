@@ -4,13 +4,14 @@ All I/O (Redis attribute cache, AttributeKv/Device managers, WebSocket publish) 
 run without a database.
 """
 
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from unittest.mock import MagicMock, patch
 
 from django.test import override_settings
 
 from core.management.mq.handlers import state_device as sd
 from core.utils.date import to_datetime
+from shuttle.services import state_history
 
 NOW = 1_800_000_000_000  # Unix ms, as lastActivityTime keeps it
 
@@ -37,6 +38,8 @@ def _run(cache, connected=True):
         stack.enter_context(patch.object(sd, "invalidate_attributes_cache", MagicMock()))
         stack.enter_context(patch.object(sd, "set_cached_attributes", MagicMock()))
         stack.enter_context(patch.object(sd, "_publish_status_batch", MagicMock()))
+        stack.enter_context(patch.object(state_history, "record_state_history", MagicMock()))
+        stack.enter_context(patch.object(state_history, "transaction", MagicMock(atomic=nullcontext)))
         publish = stack.enter_context(patch.object(sd, "publish_updates_attribute_batch", MagicMock()))
         attr_objs = stack.enter_context(patch.object(sd.AttributeKv, "objects", MagicMock()))
         dev_objs = stack.enter_context(patch.object(sd.Device, "objects", MagicMock()))
