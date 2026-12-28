@@ -220,12 +220,14 @@ services:
     networks:
       - roomio_net
     logging: *default-logging
+    # rabbitmq-diagnostics boots an Erlang VM per call: under load it takes ~20s, so a 10s
+    # timeout marked a working broker unhealthy, and running it every 10s cost CPU of its own.
     healthcheck:
       test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping"]
-      interval: 10s
-      timeout: 10s
+      interval: 30s
+      timeout: 30s
       retries: 5
-      start_period: 30s
+      start_period: 60s
 
   # ---------------------------------------------------------------------------
   # APP (Django + Celery workers)
