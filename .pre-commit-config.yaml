@@ -7,11 +7,11 @@ repos:
       - id: mixed-line-ending
         args: [--fix=lf]
       - id: check-yaml
-        exclude: ^\.gitlab-ci\.yml$
+        exclude: ^(\.gitlab-ci|deploy/docker-compose(\.[^/]+)?)\.yml$
       - id: check-yaml
-        name: check-yaml (gitlab-ci, allow custom tags)
+        name: check-yaml (gitlab-ci and compose, allow custom tags)
         args: [--unsafe]
-        files: ^\.gitlab-ci\.yml$
+        files: ^(\.gitlab-ci|deploy/docker-compose(\.[^/]+)?)\.yml$
       - id: check-toml
       - id: check-json
       - id: check-merge-conflict
